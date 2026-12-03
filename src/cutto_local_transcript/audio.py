@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from contextlib import contextmanager
+from dataclasses import dataclass
 from os import SEEK_END
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -30,6 +31,23 @@ class _AudioProbe(TypedDict):
     streams: list[_AudioStream]
 
 
+@dataclass(frozen=True)
+class SpeechChunk:
+    regions: tuple[tuple[int, int], ...]
+
+    @property
+    def start(self) -> int:
+        return self.regions[0][0]
+
+    @property
+    def end(self) -> int:
+        return self.regions[-1][1]
+
+    @property
+    def speech_samples(self) -> int:
+        return sum(end - start for start, end in self.regions)
+
+
 class AudioSource:
     def __init__(self, stream: IO[bytes]) -> None:
         self.__stream = stream
@@ -43,9 +61,9 @@ class AudioSource:
         _ = self.__stream.seek(start * LocalSpeech.PCM_BYTES)
         return np.frombuffer(self.__stream.read((end - start) * LocalSpeech.PCM_BYTES), dtype="<f4")
 
-    def speech_chunks(
+    def _speech_regions(
         self, vad: Callable[[NDArray[np.float32]], np.float32]
-    ) -> tuple[tuple[int, int], ...]:
+    ) -> list[tuple[int, int]]:
         settings = LocalSpeech()
         regions: list[tuple[int, int]] = []
         _ = self.__stream.seek(0)
@@ -62,8 +80,14 @@ class AudioSource:
                 regions[-1] = (regions[-1][0], last)
             else:
                 regions.append((first, last))
-        chunks: list[tuple[int, int]] = []
-        for region_start, last in regions:
+        return regions
+
+    def speech_chunks(
+        self, vad: Callable[[NDArray[np.float32]], np.float32]
+    ) -> tuple[SpeechChunk, ...]:
+        settings = LocalSpeech()
+        chunks: list[SpeechChunk] = []
+        for region_start, last in self._speech_regions(vad):
             first = region_start
             while last - first > settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE:
                 low = first + settings.CHUNK_MIN_SECONDS * settings.SAMPLE_RATE
@@ -83,12 +107,15 @@ class AudioSource:
                     + int(np.argmin(energies)) * settings.ENERGY_SAMPLES
                     + settings.ENERGY_SAMPLES // 2
                 )
-                chunks.append((first, cut))
+                chunks.append(SpeechChunk(((first, cut),)))
                 first = cut
-            if chunks and last - chunks[-1][0] <= settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE:
-                chunks[-1] = (chunks[-1][0], last)
+            if (
+                chunks
+                and last - chunks[-1].start <= settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE
+            ):
+                chunks[-1] = SpeechChunk((*chunks[-1].regions, (first, last)))
             else:
-                chunks.append((first, last))
+                chunks.append(SpeechChunk(((first, last),)))
         return tuple(chunks)
 
 

@@ -11,6 +11,8 @@ class LocalSpeech:
     BEAMS: int = 5
     MAX_TOKENS: int = 448
     LANGUAGE_TOKENS: int = 8
+    LANGUAGE_SAMPLE_LIMIT: int = 3
+    LANGUAGE_MIN_SPEECH_SECONDS: int = 3
     VAD_BLOCK: int = 512
     VAD_PADDING: int = 4800
     VAD_MERGE: int = 8000

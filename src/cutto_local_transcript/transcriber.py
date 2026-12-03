@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import math
 import unicodedata
+from bisect import bisect_left
+from itertools import pairwise
 from typing import TYPE_CHECKING, TypedDict, cast
 
 import numpy as np
@@ -22,8 +24,9 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from cutto_local_transcript.audio import AudioSource
+    from cutto_local_transcript.audio import AudioSource, SpeechChunk
     from cutto_local_transcript.diarization import SpeakerTurn
+    from cutto_local_transcript.native import AlignedWord
     from cutto_local_transcript.recognize import Segment
     from cutto_local_transcript.transcript import Transcript, Word
 
@@ -65,29 +68,96 @@ def _align(
         "_AlignmentMetadata",
         json.loads((directory / LocalSpeechFiles.ALIGNMENT_METADATA).read_bytes()),
     )
+    lexical_tokens = tuple(
+        token
+        for character, token in metadata["dictionary"].items()
+        if len(character) == 1 and character.isalnum()
+    )
     acoustic = load_session(directory / LocalSpeechFiles.MODEL, threads=threads)
     native = load_native_alignment()
     words: list[Word] = []
     for segment in segments:
         if not segment.text:
             continue
-        crop = audio.read(segment.start, segment.end)
+        crop = audio.read(segment.chunk.start, segment.chunk.end)
         crop = np.pad(crop, (0, max(0, LocalSpeech.ALIGN_MIN_SAMPLES - crop.size))).reshape(1, -1)
         (logits,) = cast(
             "list[NDArray[np.float32]]", acoustic.run(["logits"], {"input_values": crop})
         )
-        first = segment.start / LocalSpeech.SAMPLE_RATE
-        last = segment.end / LocalSpeech.SAMPLE_RATE
+        first = segment.chunk.start / LocalSpeech.SAMPLE_RATE
+        last = segment.chunk.end / LocalSpeech.SAMPLE_RATE
         raw = cast("NDArray[np.float32]", logits[0])
-        for word in native.align(segment.text, raw, language, metadata["dictionary"], first, last):
-            start, end = word.get("start"), word.get("end")
-            if start is None or end is None or not (math.isfinite(start) and math.isfinite(end)):
-                continue
-            start, end = max(first, start), min(last, end)
-            if word["word"].strip() and start < end:
-                words.append({"text": word["word"], "start_sec": start, "end_sec": end})
+        aligned = native.align(segment.text, raw, language, metadata["dictionary"], first, last)
+        lexical_frames = (
+            _lexical_frame_times(raw, lexical_tokens, first, last)
+            if len(segment.chunk.regions) > 1
+            else ()
+        )
+        words.extend(_segment_words(segment, aligned, lexical_frames))
     words.sort(key=lambda word: word["start_sec"])
     return _attach_punctuation(words)
+
+
+def _lexical_frame_times(
+    logits: NDArray[np.float32], lexical_tokens: tuple[int, ...], first: float, last: float
+) -> tuple[float, ...]:
+    frames = np.flatnonzero(np.isin(logits.argmax(axis=1), lexical_tokens))
+    frame_duration = (last - first) / len(logits)
+    return tuple(first + (int(frame) + 0.5) * frame_duration for frame in frames)
+
+
+def _segment_words(
+    segment: Segment, aligned: tuple[AlignedWord, ...], lexical_frames: tuple[float, ...]
+) -> list[Word]:
+    first = segment.chunk.start / LocalSpeech.SAMPLE_RATE
+    last = segment.chunk.end / LocalSpeech.SAMPLE_RATE
+    words: list[Word] = []
+    for candidate in aligned:
+        text = candidate["word"]
+        match candidate.get("start"), candidate.get("end"):
+            case (float(start), float(end)) if (
+                text.strip()
+                and math.isfinite(start)
+                and math.isfinite(end)
+                and max(first, start) < min(last, end)
+            ):
+                end = min(last, end)
+                end, doubtful = _bound_word_end(segment.chunk, start, end, lexical_frames)
+                word: Word = {"text": text, "start_sec": max(first, start), "end_sec": end}
+                if doubtful:
+                    word["end_doubtful"] = True
+                words.append(word)
+            case _ if not any(character.isalnum() for character in text):
+                continue
+            case _:
+                message = f"Local word alignment returned an invalid interval in the segment from {first:.2f} to {last:.2f} s."
+                raise ValueError(message)
+    match (
+        any(character.isalnum() for character in segment.text),
+        any(character.isalnum() for word in words for character in word["text"]),
+    ):
+        case True, False:
+            message = f"Local word alignment returned no words for the segment from {first:.2f} to {last:.2f} s."
+            raise ValueError(message)
+        case _:
+            return words
+
+
+def _bound_word_end(
+    chunk: SpeechChunk, start: float, end: float, lexical_frames: tuple[float, ...]
+) -> tuple[float, bool]:
+    rate = LocalSpeech.SAMPLE_RATE
+    for (region_start, region_end), (next_start, _) in pairwise(chunk.regions):
+        boundary = region_end / rate
+        if region_start / rate <= start < boundary and next_start / rate <= end:
+            # CTC can assign a blank run to either edge of a word. Shorten the end
+            # only when the word's lexical frames all lie before the gap.
+            first = bisect_left(lexical_frames, start)
+            stop = bisect_left(lexical_frames, end, lo=first)
+            if first < stop and lexical_frames[stop - 1] < boundary:
+                return boundary, True
+            return end, True
+    return end, False
 
 
 def _attach_punctuation(words: list[Word]) -> list[Word]:

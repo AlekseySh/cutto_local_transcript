@@ -1,6 +1,6 @@
 [project]
 name = "cutto-local-transcript"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local transcription for the CUTTO external transcription CLI"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"

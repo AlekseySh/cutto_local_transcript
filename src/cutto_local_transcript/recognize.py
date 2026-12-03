@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
@@ -13,12 +14,13 @@ from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.onnx import load_session
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
     from numpy.typing import NDArray
     from onnxruntime import InferenceSession
 
-    from cutto_local_transcript.audio import AudioSource
+    from cutto_local_transcript.audio import AudioSource, SpeechChunk
 
 
 class _Suppression(TypedDict):
@@ -28,13 +30,12 @@ class _Suppression(TypedDict):
 
 @dataclass(frozen=True)
 class Segment:
-    start: int
-    end: int
+    chunk: SpeechChunk
     text: str
 
 
 def recognize(
-    audio: AudioSource, chunks: tuple[tuple[int, int], ...], directory: Path, threads: int
+    audio: AudioSource, chunks: tuple[SpeechChunk, ...], directory: Path, threads: int
 ) -> tuple[tuple[Segment, ...], str]:
     tokenizer = Tokenizer.from_file(str(directory / LocalSpeechFiles.TOKENIZER))
     extractor = WhisperFeatureExtractor.from_pretrained(str(directory), local_files_only=True)
@@ -43,11 +44,21 @@ def recognize(
         "_Suppression", json.loads((directory / LocalSpeechFiles.SUPPRESSION).read_bytes())
     )
     vocabulary = tokenizer.get_vocab()
-    first, last = chunks[0]
-    features = extractor(
-        audio.read(first, last), sampling_rate=LocalSpeech.SAMPLE_RATE, return_tensors="np"
-    ).input_features
-    language = _detect_language(model, tokenizer, features)
+    sampled: dict[SpeechChunk, NDArray[np.float32]] = {}
+
+    def features_for(chunk: SpeechChunk) -> NDArray[np.float32]:
+        return extractor(
+            audio.read(chunk.start, chunk.end),
+            sampling_rate=LocalSpeech.SAMPLE_RATE,
+            return_tensors="np",
+        ).input_features
+
+    def detect(chunk: SpeechChunk) -> str:
+        features = features_for(chunk)
+        sampled[chunk] = features
+        return _detect_language(model, tokenizer, features)
+
+    language = _select_language(detect(chunk) for chunk in _language_samples(chunks))
     prompt = [
         vocabulary[token]
         for token in (
@@ -63,11 +74,10 @@ def recognize(
     prefix_mask = np.ones((1, tokenizer.get_vocab_size()), dtype=np.int32)
     prefix_mask[:, suppression["suppress_blank"]] = 0
     segments: list[Segment] = []
-    for index, (first, last) in enumerate(chunks):
-        if index:
-            features = extractor(
-                audio.read(first, last), sampling_rate=LocalSpeech.SAMPLE_RATE, return_tensors="np"
-            ).input_features
+    for chunk in chunks:
+        features = sampled.pop(chunk, None)
+        if features is None:
+            features = features_for(chunk)
         sequence = _generate(
             model,
             features,
@@ -82,7 +92,7 @@ def recognize(
         text = tokenizer.decode(
             [token for token in generated[:stop] if token < end_token], skip_special_tokens=True
         )
-        segments.append(Segment(first, last, " ".join(text.split())))
+        segments.append(Segment(chunk, " ".join(text.split())))
     return tuple(segments), language
 
 
@@ -112,6 +122,31 @@ def _generate(  # noqa: PLR0913 - Whisper beam-search inputs
     return [int(token) for token in output.reshape(-1)]
 
 
+def _language_samples(chunks: tuple[SpeechChunk, ...]) -> tuple[SpeechChunk, ...]:
+    minimum = LocalSpeech.LANGUAGE_MIN_SPEECH_SECONDS * LocalSpeech.SAMPLE_RATE
+    candidates = tuple(chunk for chunk in chunks if chunk.speech_samples >= minimum) or chunks
+    if len(candidates) >= LocalSpeech.LANGUAGE_SAMPLE_LIMIT:
+        return candidates[len(candidates) // 2], candidates[-1], candidates[0]
+    return candidates
+
+
+def _select_language(detections: Iterable[str]) -> str:
+    votes: Counter[str] = Counter()
+    for detection in detections:
+        votes[detection] += 1
+        if votes[detection] > LocalSpeech.LANGUAGE_SAMPLE_LIMIT // 2:
+            break
+    match votes.most_common(1):
+        case [(("en" | "ru") as language, count)] if count * 2 > votes.total():
+            return language
+        case [(language, count)] if count * 2 > votes.total():
+            message = f"Local transcription detected unsupported language {language!r}; only Russian and English are supported."
+            raise ValueError(message)
+        case _:
+            message = "Local transcription could not determine a dominant language; use Russian or English audio with one primary language."
+            raise ValueError(message)
+
+
 def _detect_language(
     model: InferenceSession, tokenizer: Tokenizer, features: NDArray[np.float32]
 ) -> str:
@@ -132,10 +167,4 @@ def _detect_language(
         length=LocalSpeech.LANGUAGE_TOKENS,
         beams=1,
     )
-    language = languages[sequence[1]]
-    match language:
-        case "en" | "ru":
-            return language
-        case _:
-            message = f"Local transcription detected unsupported language {language!r}; only Russian and English are supported."
-            raise ValueError(message)
+    return languages[sequence[1]]

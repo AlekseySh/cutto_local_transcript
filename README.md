@@ -39,9 +39,19 @@ bundle can take several seconds.
 `transcribe` takes mono 16 kHz FLAC. It verifies the local model bundle before
 loading it, runs Silero voice activity detection, Whisper large-v3-turbo
 recognition with beam size five, Wav2Vec2 word alignment and Nemotron speaker
-diarization. Timestamps refer to the supplied file. The transcript is written as
-UTF-8 JSON after successful processing. The engine allows up to 80% of the
-logical CPUs available to each process, rounded down with a minimum of one.
+diarization. Whisper uses up to three speech chunks to detect one primary
+language per file. Use separate inputs for recordings that switch languages.
+Audio without detected speech yields an empty transcript with language `und`.
+An unsupported or unclear primary language or failed word alignment causes a
+nonzero exit.
+
+Timestamps refer to the supplied file. A word that starts in one padded Silero
+speech region and spans the entire gap to the next region gets `end_doubtful`.
+Its end moves to the preceding region boundary when the alignment model's
+lexical frames inside the word all precede the gap and there is at least one
+such frame. Otherwise, its time estimates are preserved. The transcript is
+written as UTF-8 JSON after successful processing. The engine allows up to 80%
+of the logical CPUs available to each process, rounded down with a minimum of one.
 
 Convert other audio formats to the required input with FFmpeg.
 

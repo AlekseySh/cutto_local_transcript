@@ -95,7 +95,7 @@ class NativeAlignment:
             case True:
                 return tuple(word for segment in result["subsegments"] for word in segment["words"])
             case False:
-                message = "Local word alignment failed."
+                message = f"Local word alignment failed for the {start:.2f} to {end:.2f} s segment."
                 raise ValueError(message)
 
     def smoke_test(self) -> None:
