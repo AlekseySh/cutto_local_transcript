@@ -1,0 +1,39 @@
+{
+  "provider": {
+    "protocol_version": 1,
+    "module_id": "example.transcriber",
+    "module_version": "0.4.0",
+    "model_id": "example-medium",
+    "cache_identity": "weights-v2-decoder-v1"
+  },
+  "language": "en",
+  "language_confidence": 0.98,
+  "words": [
+    {
+      "text": "Okay,",
+      "start_sec": 0.32,
+      "end_sec": 0.62,
+      "speaker_id": "speaker_1",
+      "confidence": 0.96
+    },
+    {
+      "text": "ready?",
+      "start_sec": 0.7,
+      "end_sec": 1.05,
+      "speaker_id": "speaker_1",
+      "confidence": 0.93
+    },
+    {
+      "text": "Yes!",
+      "start_sec": 2.6,
+      "end_sec": 2.91,
+      "leading_text": "\n",
+      "speaker_id": "speaker_2",
+      "confidence": 0.88,
+      "end_doubtful": true
+    }
+  ],
+  "sound_events": [
+    {"text": "laughter", "start_sec": 2.85, "end_sec": 3.2}
+  ]
+}

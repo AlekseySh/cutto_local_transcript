@@ -1,0 +1,79 @@
+[project]
+name = "cutto-local-transcript"
+version = "0.1.0"
+description = "Local transcription for the CUTTO external transcription CLI"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "numpy>=2.5.1",
+    "onnxruntime>=1.24,<2",
+    "tokenizers==0.21.4",
+    "transformers==4.52.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.39.9",
+    "import-linter>=2.13",
+    "jsonschema>=4.26,<5",
+    "pytest>=9.1.1",
+    "pytest-xdist>=3.8,<4",
+    "referencing>=0.37,<1",
+    "ruff>=0.16.0",
+    "types-jsonschema>=4.26,<5",
+    "vulture>=2.16",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",
+    "COM819",
+    "CPY",
+    "D",
+    "E111",
+    "E114",
+    "E117",
+    "E501",
+    "ISC002",
+    "Q000",
+    "Q001",
+    "Q002",
+    "Q003",
+    "Q004",
+    "W191",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["INP001", "S101"]
+
+[tool.basedpyright]
+pythonVersion = "3.13"
+pythonPlatform = "All"
+typeCheckingMode = "all"
+include = ["src", "tests"]
+extraPaths = ["src"]
+
+[tool.importlinter]
+root_package = "cutto_local_transcript"
+
+[[tool.importlinter.contracts]]
+name = "The package has no import cycles"
+type = "acyclic_siblings"
+ancestors = ["cutto_local_transcript"]
+depth = 10
+
+[tool.vulture]
+paths = ["src", "tests"]
+min_confidence = 80
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

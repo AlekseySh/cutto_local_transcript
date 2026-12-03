@@ -1,0 +1,13 @@
+{
+  "provider": {
+    "protocol_version": 1,
+    "module_id": "example.transcriber",
+    "module_version": "0.4.0",
+    "model_id": "example-medium",
+    "cache_identity": "weights-v2-decoder-v1"
+  },
+  "language": "en",
+  "words": [
+    {"text": "Hello!", "start_sec": 0.26, "end_sec": 0.75}
+  ]
+}
