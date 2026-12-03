@@ -13,6 +13,9 @@ from typing import Final, NotRequired, TypedDict, cast
 
 EDGES: Final = ("start", "end")
 P90: Final = 0.9
+DIAGONAL: Final = 0
+DELETION: Final = 1
+INSERTION: Final = 2
 
 
 class Word(TypedDict):
@@ -72,35 +75,37 @@ def _add_edit(cost: tuple[int, int]) -> tuple[int, int]:
 
 
 def _alignment(reference: list[Word], hypothesis: list[Word]) -> list[tuple[int, int]]:
-    costs = [[(index, 0) for index in range(len(hypothesis) + 1)]]
+    columns = len(hypothesis) + 1
+    directions = bytearray((len(reference) + 1) * columns)
+    directions[1:columns] = bytes([INSERTION]) * len(hypothesis)
+    previous = [(index, 0) for index in range(columns)]
     for ref_index, ref_word in enumerate(reference, 1):
+        offset = ref_index * columns
+        directions[offset] = DELETION
         row = [(ref_index, 0)]
+        ref_text = ref_word["text"]
         for hyp_index, hyp_word in enumerate(hypothesis, 1):
-            row.append(
-                min(
-                    _diagonal(costs[-1][hyp_index - 1], exact=ref_word["text"] == hyp_word["text"]),
-                    _add_edit(costs[-1][hyp_index]),
-                    _add_edit(row[-1]),
-                )
-            )
-        costs.append(row)
+            best = _diagonal(previous[hyp_index - 1], exact=ref_text == hyp_word["text"])
+            direction = DIAGONAL
+            deletion = _add_edit(previous[hyp_index])
+            if deletion < best:
+                best, direction = deletion, DELETION
+            insertion = _add_edit(row[-1])
+            if insertion < best:
+                best, direction = insertion, INSERTION
+            row.append(best)
+            directions[offset + hyp_index] = direction
+        previous = row
+
     ref_index, hyp_index = len(reference), len(hypothesis)
     pairs: list[tuple[int, int]] = []
     while ref_index or hyp_index:
-        current = costs[ref_index][hyp_index]
-        if (
-            ref_index
-            and hyp_index
-            and current
-            == _diagonal(
-                costs[ref_index - 1][hyp_index - 1],
-                exact=reference[ref_index - 1]["text"] == hypothesis[hyp_index - 1]["text"],
-            )
-        ):
+        direction = directions[ref_index * columns + hyp_index]
+        if direction == DIAGONAL:
             pairs.append((ref_index - 1, hyp_index - 1))
             ref_index -= 1
             hyp_index -= 1
-        elif ref_index and current == _add_edit(costs[ref_index - 1][hyp_index]):
+        elif direction == DELETION:
             pairs.append((ref_index - 1, -1))
             ref_index -= 1
         else:

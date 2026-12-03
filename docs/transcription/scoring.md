@@ -20,7 +20,10 @@ predictions and private scores under the ignored `.local/` directory.
   tokens. Punctuation, hyphens and underscores split tokens. Numbers keep their
   written form. Levenshtein alignment minimizes edits, then maximizes exact
   matches. Remaining ties prefer a diagonal step, then deletion, then insertion.
-  Overlapping speech is scored in the supplied word order.
+  Overlapping speech is scored in the supplied word order. Alignment takes
+  O(N × M) time for N reference tokens and M prediction tokens. It stores one
+  traceback byte per matrix cell and two rows of costs, so memory still grows
+  quadratically when both transcripts grow together.
 - **Word timing** pools absolute start and end errors for exact token matches.
   It reports the mean, median (P50) and nearest-rank P90 in seconds. Coverage
   divides the scored boundary count by every defined reference boundary,
@@ -32,6 +35,8 @@ predictions and private scores under the ignored `.local/` directory.
   error. The score reports how many exact matches had labels on both sides.
   Transcript errors are reflected in WER and excluded from speaker accuracy.
 
+Both speaker scores enumerate one-to-one assignments. This search can grow
+factorially with the number of speakers and is intended for small casts.
 Rates and percentiles with no eligible observations are reported as `null`.
 
 ## Diarization error rate

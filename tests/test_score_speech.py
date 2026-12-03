@@ -73,6 +73,38 @@ def test_cli_words_report_edits_timing_and_speaker_accuracy(tmp_path: Path) -> N
     assert "diarization" not in score
 
 
+@pytest.mark.parametrize(
+    ("reference_tokens", "prediction_tokens", "edits", "timing_error"),
+    [
+        pytest.param(("one", "two"), ("two", "one"), (1, 1, 0), 2, id="matches-then-deletion"),
+        pytest.param(("one", "one"), ("one",), (0, 1, 0), 1, id="diagonal-over-deletion"),
+        pytest.param(("one",), ("one", "one"), (1, 0, 0), 2, id="diagonal-over-insertion"),
+        pytest.param((), ("one",), (1, 0, 0), None, id="empty-reference"),
+        pytest.param(("one",), (), (0, 1, 0), None, id="empty-prediction"),
+    ],
+)
+def test_alignment_preserves_matches_and_traceback_ties(
+    tmp_path: Path,
+    reference_tokens: tuple[str, ...],
+    prediction_tokens: tuple[str, ...],
+    edits: tuple[int, int, int],
+    timing_error: int | None,
+) -> None:
+    reference = [
+        {"text": token, "start": index, "end": index + 0.5, "speaker": None}
+        for index, token in enumerate(reference_tokens)
+    ]
+    prediction = [
+        {"text": token, "start_sec": 2 * index, "end_sec": 2 * index + 0.5}
+        for index, token in enumerate(prediction_tokens)
+    ]
+    score = _score(tmp_path, reference, prediction)
+    assert (score["insertions"], score["deletions"], score["substitutions"]) == edits
+    assert score["exact_words"] == int(timing_error is not None)
+    timing = cast("dict[str, object]", score["word_timing"])
+    assert timing["mae_seconds"] == timing_error
+
+
 def test_normalization_preserves_only_original_outer_boundaries(tmp_path: Path) -> None:
     reference = [
         {"text": "kind", "start": 0, "end": 0.4, "speaker": None},
