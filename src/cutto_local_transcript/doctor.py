@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from cutto_local_transcript.assets import verify_model_bundle, verify_silero
 from cutto_local_transcript.native import load_native_alignment
-from cutto_local_transcript.runtime import resolve_ffmpeg, resolve_ffprobe
+from cutto_local_transcript.runtime import configure_compute, resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,6 +56,7 @@ def _check_native() -> None:
 
 
 def run_doctor() -> int:
+    _ = configure_compute()
     checks: tuple[tuple[str, Callable[[], None]], ...] = (
         ("Python runtime", _check_python_runtime),
         ("ffmpeg", _check_ffmpeg),

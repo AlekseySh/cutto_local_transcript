@@ -77,6 +77,36 @@ def test_installed_doctor_uses_stderr_and_fails_for_missing_models(tmp_path: Pat
     assert str(root) in result.stderr
 
 
+@pytest.mark.parametrize("command", ["doctor", "transcribe"])
+def test_cli_configures_offline_runtime_before_onnx_import(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = (tmp_path / "onnxruntime.py").write_text(
+        """import os
+
+assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
+assert os.environ["HF_HUB_OFFLINE"] == "1"
+assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1"
+raise ImportError("offline settings were applied before ONNX Runtime import")
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    for name in ("ORT_DISABLE_TELEMETRY", "HF_HUB_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
+        monkeypatch.setenv(name, "0")
+
+    arguments: tuple[str | Path, ...] = ()
+    if command == "transcribe":
+        source = tmp_path / "input.flac"
+        source.touch()
+        arguments = ("--input", source, "--output", tmp_path / "output.json")
+
+    result = _run_cli(command, *arguments, model_root=tmp_path / "missing models")
+
+    assert result.returncode == 1
+    assert "offline settings were applied before ONNX Runtime import" in result.stderr
+
+
 def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     source = tmp_path / "запись пробел.flac"
     output = tmp_path / "расшифровка.json"

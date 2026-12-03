@@ -48,7 +48,6 @@ class Nemotron:
 @dataclass(frozen=True)
 class LocalSpeechFiles:
     PCM_TEMP_PREFIX: str = "cutto-local-pcm-"
-    PCM_AUDIO: str = "audio.f32"
     WHISPER_DIRECTORY: str = "whisper"
     ALIGNMENT_DIRECTORY: str = "alignment"
     DIARIZATION_DIRECTORY: str = "diarization"

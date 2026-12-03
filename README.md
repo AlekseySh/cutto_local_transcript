@@ -6,7 +6,7 @@ follows the [CUTTO external transcription CLI v1](docs/transcription/README.md).
 
 ## Setup
 
-Use CPython 3.13 on macOS 13 or newer with Apple silicon, or on Windows x64. Install
+Use CPython 3.13 on macOS 14 or newer with Apple silicon, or on Windows x64. Install
 FFmpeg with both `ffmpeg` and `ffprobe` on `PATH`. The CLI also checks common
 Homebrew locations on macOS and the per-user WinGet links directory on Windows.
 
@@ -16,7 +16,10 @@ Set `CUTTO_LOCAL_MODELS` to the directory containing `whisper`, `alignment`
 and `diarization` if the bundle lives elsewhere. The
 [bundle manifest](src/cutto_local_transcript/data/local-speech-manifest.json)
 lists the pinned revision and expected files. The CLI uses local files only.
-The wheel includes the Silero VAD model and native alignment helper.
+The wheel includes the Silero VAD model and CPython 3.13 alignment binaries
+for macOS ARM64 and Windows x64. The local build tags the wheel as
+`py3-none-any`, although it runs only on those two targets. Platform-specific
+wheel tags are deferred to distribution.
 
 Install the CLI from this checkout using [uv](https://docs.astral.sh/uv/).
 
@@ -59,9 +62,15 @@ Finish active CUTTO work and stop CUTTO MCP. Save the printed object as UTF-8 in
 `~/.cutto/transcription-provider.json` on macOS or
 `%USERPROFILE%\.cutto\transcription-provider.json` on Windows. Restart CUTTO MCP,
 reconnect the chat and check `get_project_status` for the selected model and
-executable availability. Run `cutto-config` again after moving the executable
+executable availability. If you use a custom `CUTTO_LOCAL_MODELS` directory,
+set the variable in the environment that launches MCP so the transcriber
+inherits it. Run `cutto-config` again after moving the executable
 or changing the provider identity. The command only prints JSON. See the
 [provider selection contract](docs/transcription/README.md#provider-identity).
+
+CUTTO gives the transcriber up to one hour for a full transcription and 120
+seconds for an excerpt. The standalone CLI has no processing time limit and can
+run longer recordings outside CUTTO.
 
 To switch back, finish active work, stop CUTTO MCP and replace the same file
 with `{"provider": "elevenlabs"}`. Restart MCP and reconnect. CUTTO keeps

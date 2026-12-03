@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import subprocess
 from contextlib import contextmanager
+from os import SEEK_END
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryFile
 from typing import TYPE_CHECKING, TypedDict, cast
 
 import numpy as np
@@ -14,6 +15,7 @@ from cutto_local_transcript.runtime import resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+    from typing import IO
 
     from numpy.typing import NDArray
 
@@ -29,38 +31,37 @@ class _AudioProbe(TypedDict):
 
 
 class AudioSource:
-    def __init__(self, path: Path) -> None:
-        self.__path = path
-        self.__samples = path.stat().st_size // LocalSpeech.PCM_BYTES
+    def __init__(self, stream: IO[bytes]) -> None:
+        self.__stream = stream
+        self.__samples = stream.seek(0, SEEK_END) // LocalSpeech.PCM_BYTES
 
     @property
     def samples(self) -> int:
         return self.__samples
 
     def read(self, start: int, end: int) -> NDArray[np.float32]:
-        with self.__path.open("rb") as stream:
-            _ = stream.seek(start * LocalSpeech.PCM_BYTES)
-            return np.frombuffer(stream.read((end - start) * LocalSpeech.PCM_BYTES), dtype="<f4")
+        _ = self.__stream.seek(start * LocalSpeech.PCM_BYTES)
+        return np.frombuffer(self.__stream.read((end - start) * LocalSpeech.PCM_BYTES), dtype="<f4")
 
     def speech_chunks(
         self, vad: Callable[[NDArray[np.float32]], np.float32]
     ) -> tuple[tuple[int, int], ...]:
         settings = LocalSpeech()
         regions: list[tuple[int, int]] = []
-        with self.__path.open("rb") as stream:
-            for start in range(0, self.samples, settings.VAD_BLOCK):
-                block = np.frombuffer(
-                    stream.read(settings.VAD_BLOCK * settings.PCM_BYTES), dtype="<f4"
-                )
-                padded = np.pad(block, (0, settings.VAD_BLOCK - len(block)))
-                if float(vad(padded)) < settings.VAD_THRESHOLD:
-                    continue
-                first = max(0, start - settings.VAD_PADDING)
-                last = min(self.samples, start + settings.VAD_BLOCK + settings.VAD_PADDING)
-                if regions and first <= regions[-1][1] + settings.VAD_MERGE:
-                    regions[-1] = (regions[-1][0], last)
-                else:
-                    regions.append((first, last))
+        _ = self.__stream.seek(0)
+        for start in range(0, self.samples, settings.VAD_BLOCK):
+            block = np.frombuffer(
+                self.__stream.read(settings.VAD_BLOCK * settings.PCM_BYTES), dtype="<f4"
+            )
+            padded = np.pad(block, (0, settings.VAD_BLOCK - len(block)))
+            if float(vad(padded)) < settings.VAD_THRESHOLD:
+                continue
+            first = max(0, start - settings.VAD_PADDING)
+            last = min(self.samples, start + settings.VAD_BLOCK + settings.VAD_PADDING)
+            if regions and first <= regions[-1][1] + settings.VAD_MERGE:
+                regions[-1] = (regions[-1][0], last)
+            else:
+                regions.append((first, last))
         chunks: list[tuple[int, int]] = []
         for region_start, last in regions:
             first = region_start
@@ -91,17 +92,18 @@ class AudioSource:
         return tuple(chunks)
 
 
-def _run(command: tuple[str, ...]) -> str:
+def _run(command: tuple[str, ...], *, stdout: int | IO[bytes] = subprocess.PIPE) -> str:
     result = subprocess.run(  # noqa: S603 - local tools with fixed options and separate paths
         command,
-        capture_output=True,
+        stdout=stdout,
+        stderr=subprocess.PIPE,
         encoding="utf-8",
         errors="replace",
         check=False,
     )
     match result.returncode:
         case 0:
-            return result.stdout
+            return result.stdout or ""
         case _:
             message = f"{Path(command[0]).name} failed: {result.stderr.strip()}"
             raise OSError(message)
@@ -144,8 +146,8 @@ def _check_input(path: Path) -> None:
 @contextmanager
 def decoded_audio(path: Path) -> Generator[AudioSource]:
     _check_input(path)
-    with TemporaryDirectory(prefix=LocalSpeechFiles.PCM_TEMP_PREFIX) as directory:
-        decoded = Path(directory) / LocalSpeechFiles.PCM_AUDIO
+    # The OS reclaims the PCM when the last handle closes, even after a forced stop.
+    with TemporaryFile(prefix=LocalSpeechFiles.PCM_TEMP_PREFIX) as decoded:
         _ = _run(
             (
                 resolve_ffmpeg(),
@@ -169,7 +171,8 @@ def decoded_audio(path: Path) -> Generator[AudioSource]:
                 LocalSpeech.PCM_FORMAT,
                 "-c:a",
                 LocalSpeech.PCM_CODEC,
-                str(decoded),
-            )
+                "pipe:1",
+            ),
+            stdout=decoded,
         )
         yield AudioSource(decoded)

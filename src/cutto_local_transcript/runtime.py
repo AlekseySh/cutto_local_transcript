@@ -37,13 +37,14 @@ def resolve_ffprobe() -> str:
 
 
 def configure_compute() -> int:
-    # Limit native helper pools before importing NumPy, ONNX Runtime or tokenizers.
+    # Configure the offline runtime before importing native libraries or Transformers.
     os.environ.update(
         OMP_NUM_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
         MKL_NUM_THREADS="1",
         VECLIB_MAXIMUM_THREADS="1",
         TOKENIZERS_PARALLELISM="false",
+        ORT_DISABLE_TELEMETRY="1",
         HF_HUB_OFFLINE="1",
         HF_HUB_DISABLE_TELEMETRY="1",
         TRANSFORMERS_VERBOSITY="error",
