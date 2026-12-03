@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 import unicodedata
-from bisect import bisect_left
 from itertools import pairwise
 from typing import TYPE_CHECKING, TypedDict, cast
 
@@ -68,11 +67,6 @@ def _align(
         "_AlignmentMetadata",
         json.loads((directory / LocalSpeechFiles.ALIGNMENT_METADATA).read_bytes()),
     )
-    lexical_tokens = tuple(
-        token
-        for character, token in metadata["dictionary"].items()
-        if len(character) == 1 and character.isalnum()
-    )
     acoustic = load_session(directory / LocalSpeechFiles.MODEL, threads=threads)
     native = load_native_alignment()
     words: list[Word] = []
@@ -88,27 +82,12 @@ def _align(
         last = segment.chunk.end / LocalSpeech.SAMPLE_RATE
         raw = cast("NDArray[np.float32]", logits[0])
         aligned = native.align(segment.text, raw, language, metadata["dictionary"], first, last)
-        lexical_frames = (
-            _lexical_frame_times(raw, lexical_tokens, first, last)
-            if len(segment.chunk.regions) > 1
-            else ()
-        )
-        words.extend(_segment_words(segment, aligned, lexical_frames))
+        words.extend(_segment_words(segment, aligned))
     words.sort(key=lambda word: word["start_sec"])
     return _attach_punctuation(words)
 
 
-def _lexical_frame_times(
-    logits: NDArray[np.float32], lexical_tokens: tuple[int, ...], first: float, last: float
-) -> tuple[float, ...]:
-    frames = np.flatnonzero(np.isin(logits.argmax(axis=1), lexical_tokens))
-    frame_duration = (last - first) / len(logits)
-    return tuple(first + (int(frame) + 0.5) * frame_duration for frame in frames)
-
-
-def _segment_words(
-    segment: Segment, aligned: tuple[AlignedWord, ...], lexical_frames: tuple[float, ...]
-) -> list[Word]:
+def _segment_words(segment: Segment, aligned: tuple[AlignedWord, ...]) -> list[Word]:
     first = segment.chunk.start / LocalSpeech.SAMPLE_RATE
     last = segment.chunk.end / LocalSpeech.SAMPLE_RATE
     words: list[Word] = []
@@ -121,10 +100,10 @@ def _segment_words(
                 and math.isfinite(end)
                 and max(first, start) < min(last, end)
             ):
+                start = max(first, start)
                 end = min(last, end)
-                end, doubtful = _bound_word_end(segment.chunk, start, end, lexical_frames)
-                word: Word = {"text": text, "start_sec": max(first, start), "end_sec": end}
-                if doubtful:
+                word: Word = {"text": text, "start_sec": start, "end_sec": end}
+                if _crosses_speech_gap(segment.chunk, start, end):
                     word["end_doubtful"] = True
                 words.append(word)
             case _ if not any(character.isalnum() for character in text):
@@ -143,21 +122,12 @@ def _segment_words(
             return words
 
 
-def _bound_word_end(
-    chunk: SpeechChunk, start: float, end: float, lexical_frames: tuple[float, ...]
-) -> tuple[float, bool]:
+def _crosses_speech_gap(chunk: SpeechChunk, start: float, end: float) -> bool:
     rate = LocalSpeech.SAMPLE_RATE
-    for (region_start, region_end), (next_start, _) in pairwise(chunk.regions):
-        boundary = region_end / rate
-        if region_start / rate <= start < boundary and next_start / rate <= end:
-            # CTC can assign a blank run to either edge of a word. Shorten the end
-            # only when the word's lexical frames all lie before the gap.
-            first = bisect_left(lexical_frames, start)
-            stop = bisect_left(lexical_frames, end, lo=first)
-            if first < stop and lexical_frames[stop - 1] < boundary:
-                return boundary, True
-            return end, True
-    return end, False
+    return any(
+        region_start / rate <= start < region_end / rate < next_start / rate <= end
+        for (region_start, region_end), (next_start, _) in pairwise(chunk.regions)
+    )
 
 
 def _attach_punctuation(words: list[Word]) -> list[Word]:

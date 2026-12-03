@@ -9,7 +9,7 @@ DISTRIBUTION = "cutto-local-transcript"
 MODULE_ID = "com.cutto.local-transcript"
 MODEL_ID = "whisper-large-v3-turbo-fp32-beam5-nemotron"
 # Bump when effective transcription settings or algorithms change.
-ALGORITHM_VERSION = 2
+ALGORITHM_VERSION = 3
 
 
 class ProviderInfo(TypedDict):

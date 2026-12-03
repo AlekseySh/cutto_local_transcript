@@ -42,15 +42,15 @@ recognition with beam size five, Wav2Vec2 word alignment and Nemotron speaker
 diarization. Whisper uses up to three speech chunks to detect one primary
 language per file. Use separate inputs for recordings that switch languages.
 Audio without detected speech yields an empty transcript with language `und`.
-An unsupported or unclear primary language or failed word alignment causes a
-nonzero exit.
+An unsupported or unclear primary language, reaching the recognition token
+limit before an end token, or failed word alignment causes a nonzero exit.
+Alignment fails when relative acoustic logits are identical across all
+frames or when every lexical word has a native alignment score of zero.
 
 Timestamps refer to the supplied file. A word that starts in one padded Silero
 speech region and spans the entire gap to the next region gets `end_doubtful`.
-Its end moves to the preceding region boundary when the alignment model's
-lexical frames inside the word all precede the gap and there is at least one
-such frame. Otherwise, its time estimates are preserved. The transcript is
-written as UTF-8 JSON after successful processing. The engine allows up to 80%
+The transcriber preserves the aligned interval across the gap. The transcript
+is written as UTF-8 JSON after successful processing. The engine allows up to 80%
 of the logical CPUs available to each process, rounded down with a minimum of one.
 
 Convert other audio formats to the required input with FFmpeg.
@@ -106,7 +106,17 @@ four word ends `end_doubtful`. The default ElevenLabs Scribe v2 selection
 reused its 456-word transcript byte for byte. The external cache also worked
 with a deliberately invalid executable path. The credential loader received
 zero requests. The user's provider configuration and Resolve session were
-unchanged. Windows and packaged release acceptance remain pending.
+unchanged.
+
+A third macOS check on December 4 used module 0.1.2 (algorithm 3) with CUTTO
+snapshot `4a203f7d`. The isolated configuration used the printed
+`cutto-config` selection. The external provider passed validation on a
+20 s Russian excerpt and transcribed the full 303.424 s recording in 95.6 s.
+It produced 411 words, attributed 409 to two speakers and flagged four word
+ends with `end_doubtful`. Switching back to ElevenLabs reused the identical
+456-word transcript. Switching to the external provider again reused its
+cache with the executable unavailable. The credential loader received zero
+requests. Windows and packaged release acceptance remain pending.
 
 ## Smoke test and private benchmarks
 

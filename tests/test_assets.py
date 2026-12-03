@@ -4,6 +4,7 @@ import sys
 import tarfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from cutto_local_transcript import assets
@@ -65,3 +66,47 @@ def test_shipped_assets_match_pinned_hashes_and_include_notices() -> None:
 )
 def test_native_loader_runs_the_packaged_helper() -> None:
     load_native_alignment().smoke_test()
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+@pytest.mark.parametrize(
+    "frame_shift",
+    [0, 1, None],
+    ids=["constant-frames", "shifted-constant-frames", "unrelated-frame"],
+)
+def test_native_alignment_rejects_segments_without_lexical_evidence(
+    frame_shift: int | None,
+) -> None:
+    native = load_native_alignment()
+    dictionary = {"[pad]": 0, "|": 1, "a": 2, "b": 3, "c": 4}
+    if frame_shift is not None:
+        base = np.array([1, 0, 0, 0, 0], dtype=np.float32)
+        shifts = np.arange(100, dtype=np.float32).reshape(-1, 1) * frame_shift
+        logits = np.add(base, shifts)
+    else:
+        logits = np.full((20, 5), -100, dtype=np.float32)
+        logits[:, 0] = 50
+        logits[4, 4] = 60
+
+    with pytest.raises(ValueError, match="found no acoustic evidence"):
+        _ = native.align("a b", logits, "en", dictionary, 0.0, 1.0)
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+def test_native_alignment_keeps_individual_weak_words() -> None:
+    native = load_native_alignment()
+    dictionary = {"[pad]": 0, "|": 1, "a": 2, "b": 3}
+    logits = np.full((20, 4), -100, dtype=np.float32)
+    logits[:, 0] = 50
+    logits[4, 2] = 49
+    first, second = native.align("a b", logits, "en", dictionary, 0.0, 1.0)
+    assert first["word"] == "a"
+    assert first.get("score", 0) > 0
+    assert second["word"] == "b"
+    assert second.get("score") == 0

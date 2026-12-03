@@ -15,11 +15,12 @@ directly from `cutto-transcribe transcribe` output. Keep recordings, annotations
 predictions and private scores under the ignored `.local/` directory.
 
 - **Word error rate** uses insertions, deletions and substitutions divided by the
-  number of reference tokens. Both texts are casefolded, Russian `ё` becomes
-  `е`, and curly apostrophes become straight. Internal apostrophes stay in
-  tokens. Punctuation, hyphens and underscores split tokens. Numbers keep their
-  written form. Levenshtein alignment minimizes edits, then maximizes exact
-  matches. Remaining ties prefer a diagonal step, then deletion, then insertion.
+  number of reference tokens. Both texts are normalized to NFC and casefolded,
+  then Russian `ё` becomes `е` and curly apostrophes become straight. Internal
+  apostrophes stay in tokens. Punctuation, hyphens and underscores split tokens.
+  Numbers keep their written form. Levenshtein alignment minimizes edits, then
+  maximizes exact matches. Remaining ties prefer a diagonal step, then deletion,
+  then insertion.
   Overlapping speech is scored in the supplied word order. Alignment takes
   O(N × M) time for N reference tokens and M prediction tokens. It stores one
   traceback byte per matrix cell and two rows of costs, so memory still grows

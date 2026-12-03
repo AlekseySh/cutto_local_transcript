@@ -7,7 +7,6 @@ import sys
 from typing import TYPE_CHECKING, Protocol, cast
 
 from cutto_local_transcript.assets import verify_model_bundle, verify_silero
-from cutto_local_transcript.native import load_native_alignment
 from cutto_local_transcript.runtime import configure_compute, resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
@@ -52,6 +51,8 @@ def _check_ffprobe() -> None:
 
 
 def _check_native() -> None:
+    from cutto_local_transcript.native import load_native_alignment  # noqa: PLC0415 - configure first
+
     load_native_alignment().smoke_test()
 
 

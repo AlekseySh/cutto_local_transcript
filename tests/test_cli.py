@@ -68,6 +68,21 @@ def test_installed_info_matches_v1_and_is_independent_of_model_location(tmp_path
     assert info == json.loads(second.stdout)
 
 
+@pytest.mark.parametrize("command", ["info", "cutto-config"])
+def test_identity_commands_do_not_import_compute_runtime(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in ("numpy", "onnxruntime", "tokenizers", "transformers"):
+        _ = (tmp_path / f"{module}.py").write_text(
+            f"raise AssertionError('identity command imported {module}')\n", encoding="utf-8"
+        )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+
+    result = _run_cli(command)
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_installed_doctor_uses_stderr_and_fails_for_missing_models(tmp_path: Path) -> None:
     root = tmp_path / "missing models"
     result = _run_cli("doctor", model_root=root)

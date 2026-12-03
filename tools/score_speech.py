@@ -5,6 +5,7 @@ import json
 import math
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from itertools import pairwise, permutations
 from pathlib import Path
@@ -50,7 +51,8 @@ class Transcript(TypedDict):
 def _tokens(words: list[Word]) -> list[Word]:
     result: list[Word] = []
     for word in words:
-        text = word["text"].casefold().replace("\u0451", "\u0435").replace("\u2019", "'")
+        text = unicodedata.normalize("NFC", word["text"])
+        text = text.casefold().replace("\u0451", "\u0435").replace("\u2019", "'")
         tokens = [match[0] for match in re.finditer(r"[^\W_]+(?:'[^\W_]+)*", text)]
         result.extend(
             Word(

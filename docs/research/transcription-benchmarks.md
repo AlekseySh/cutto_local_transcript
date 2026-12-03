@@ -80,6 +80,15 @@ boundary error from 84.14 to 82.50 ms. The English run flagged one word end
 and preserved its original interval. Median and P90 boundary errors matched
 the baseline for both fixtures.
 
+### Algorithm 3 on macOS
+
+On December 4, 2026, module 0.1.2 (algorithm 3) ran the same two annotated
+fixtures. Word text, timestamps, speaker labels and scorer results matched
+module 0.1.0 on each fixture. Each transcript added one `end_doubtful` flag.
+The full CLI runs took 75.46 s for RU and 57.48 s for EN. A short validation
+ran concurrently with the Russian benchmark, so that timing reflects the
+combined workload.
+
 ## Why this configuration
 
 **Whisper size and search.** On November 6, a fresh same-host comparison used
@@ -189,9 +198,13 @@ of 442 (3.39%) in other Russian clips. A separate English podcast sample had
 These are observed rule trigger rates for those samples. They do not estimate
 the frequency of alignment errors or a language-level effect.
 
-The standalone CLI in 0.1.1 implements a conservative rule for words that
-span a gap between padded Silero speech regions. It flags the uncertain end
-with `end_doubtful` under the [v1 contract](../transcription/README.md#transcript-json).
-Shortening also requires lexical CTC frames in the word that all precede the
-gap. The December 3 attention experiment above evaluated a separate tail
-detector. The shipped rule has yet to be evaluated in a blind listening test.
+The standalone CLI in 0.1.1 flagged words that spanned a gap between padded
+Silero speech regions with `end_doubtful` under the
+[v1 contract](../transcription/README.md#transcript-json). It shortened an end
+when frame-level lexical winners fell only before the gap. The December 3
+attention experiment above evaluated a separate detector. The 0.1.1 shortening
+rule had no blind listening test.
+
+Module 0.1.2 (algorithm 3) preserves aligned word intervals across these gaps
+and still flags their uncertain ends. Frame-level winners can differ from the
+CTC alignment path, including when the path places part of a word after a gap.

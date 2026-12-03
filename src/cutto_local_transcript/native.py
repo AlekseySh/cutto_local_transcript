@@ -7,10 +7,11 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict, cast
 
+import numpy as np
+
 from cutto_local_transcript.assets import NATIVE_DATA, native_manifest, verify_sha256
 
 if TYPE_CHECKING:
-    import numpy as np
     from numpy.typing import NDArray
 
 ALIGN_INTERPOLATION = "nearest"
@@ -21,6 +22,7 @@ class AlignedWord(TypedDict):
     word: str
     start: NotRequired[float]
     end: NotRequired[float]
+    score: NotRequired[float]
 
 
 class _AlignedSegment(TypedDict):
@@ -92,11 +94,30 @@ class NativeAlignment:
             None,
         )
         match result["ok"]:
-            case True:
-                return tuple(word for segment in result["subsegments"] for word in segment["words"])
             case False:
                 message = f"Local word alignment failed for the {start:.2f} to {end:.2f} s segment."
                 raise ValueError(message)
+            case True:
+                words = tuple(
+                    word for segment in result["subsegments"] for word in segment["words"]
+                )
+        lexical_scores = [
+            word.get("score") for word in words if any(char.isalnum() for char in word["word"])
+        ]
+        all_lexical_scores_zero = bool(lexical_scores) and all(
+            score == 0 for score in lexical_scores
+        )
+        relative_logits = np.subtract(raw, np.max(raw, axis=1, keepdims=True))
+        constant_frames = bool(np.all(np.equal(relative_logits, relative_logits[:1])))
+        match constant_frames or all_lexical_scores_zero:
+            case True:
+                message = (
+                    f"Local word alignment found no acoustic evidence "
+                    f"for the {start:.2f} to {end:.2f} s segment."
+                )
+                raise ValueError(message)
+            case False:
+                return words
 
     def smoke_test(self) -> None:
         match self._extension.clean_segment("a", "en", {"a": 1}):

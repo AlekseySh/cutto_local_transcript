@@ -88,7 +88,19 @@ def recognize(
             beams=LocalSpeech.BEAMS,
         )
         generated = sequence[len(prompt) :]
-        stop = generated.index(end_token) if end_token in generated else len(generated)
+        match end_token in generated:
+            case True:
+                stop = generated.index(end_token)
+            case False if len(sequence) >= LocalSpeech.MAX_TOKENS:
+                first = chunk.start / LocalSpeech.SAMPLE_RATE
+                last = chunk.end / LocalSpeech.SAMPLE_RATE
+                message = (
+                    f"Local speech recognition reached the {LocalSpeech.MAX_TOKENS}-token limit "
+                    f"without an end token in the segment from {first:.2f} to {last:.2f} s."
+                )
+                raise ValueError(message)
+            case False:
+                stop = len(generated)
         text = tokenizer.decode(
             [token for token in generated[:stop] if token < end_token], skip_special_tokens=True
         )

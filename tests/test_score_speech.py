@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -132,6 +133,17 @@ def test_normalization_preserves_only_original_outer_boundaries(tmp_path: Path) 
         "median_seconds": 0,
         "p90_seconds": 0,
     }
+
+
+def test_russian_yo_matches_decomposed_spelling(tmp_path: Path) -> None:
+    decomposed = unicodedata.normalize("NFD", "Ёлка")
+    reference = [{"text": decomposed, "start": 0, "end": 1, "speaker": None}]
+    prediction = [{"text": "Ёлка", "start_sec": 0, "end_sec": 1}]
+
+    score = _score(tmp_path, reference, prediction)
+
+    assert score["wer"] == 0
+    assert score["exact_words"] == 1
 
 
 def test_separate_turns_score_overlap_misses_false_alarms_and_confusion(tmp_path: Path) -> None:
