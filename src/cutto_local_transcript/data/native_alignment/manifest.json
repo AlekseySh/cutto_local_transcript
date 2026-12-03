@@ -1,0 +1,72 @@
+{
+  "source": {
+    "repository": "https://github.com/Cptweirdo/whisperX",
+    "branch": "cpp-core/host-swap-server",
+    "commit": "f90ca29488d52c9d73306410f7f1645f1e16e748",
+    "archive_sha256": "eeefb82ea6cfdfe90a0de5bf2c186e7373c316563e2468545483e464ef9ee107",
+    "algorithm_source_modified": false,
+    "license": "BSD-2-Clause; embedded Moses prefix data LGPL-2.1 per source README"
+  },
+  "dependencies": {
+    "nlohmann_json": {
+      "tag": "v3.11.3",
+      "url": "https://codeload.github.com/nlohmann/json/tar.gz/refs/tags/v3.11.3",
+      "sha256": "0d8ef5af7f9794e3263480193c491549b2ba6cc74bb018906202ada498a79406"
+    },
+    "SQLiteCpp": {
+      "tag": "3.3.2",
+      "url": "https://codeload.github.com/SRombauts/SQLiteCpp/tar.gz/refs/tags/3.3.2",
+      "sha256": "5aa8eda130d0689bd5ed9b2074714c2dbc610f710483c61ba6cf944cebfe03af"
+    },
+    "utf8proc": {
+      "tag": "v2.9.0",
+      "url": "https://codeload.github.com/JuliaStrings/utf8proc/tar.gz/refs/tags/v2.9.0",
+      "sha256": "18c1626e9fc5a2e192311e36b3010bfc698078f692888940f1fa150547abb0c1"
+    }
+  },
+  "build_tools": {
+    "pybind11": "2.13.6",
+    "cmake": "3.31.6"
+  },
+  "source_archive_sha256": "ed173ae2841f3d81061fb0e48accad693c7af7676383fd3ad551ec56de84485a",
+  "targets": {
+    "darwin-arm64": {
+      "path": "darwin-arm64/whisperx_core.so",
+      "sha256": "2b8495d36c78eb44ca5658e04e54e6690c488538008d006262c65df909c6a268",
+      "bytes": 2233536,
+      "python_abi": "cp313",
+      "build_python": "3.13.5",
+      "compiler": "AppleClang 17.0.0",
+      "configuration": "Release; AUDIO=OFF; SERVER=OFF; TESTS=OFF; SANITIZE=OFF",
+      "same_emissions_parity": {
+        "english_words": 366,
+        "russian_words": 328,
+        "comparison": "Complete aligned JSON equal to prior CPython 3.11 native baseline"
+      },
+      "runtime_libraries": [
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libSystem.B.dylib"
+      ],
+      "minimum_macos": "13.0"
+    },
+    "win32-amd64": {
+      "path": "win32-amd64/whisperx_core.pyd",
+      "sha256": "d36ff17447f7d2fb1ab86ab107422a27a697dc1d9d378728195e4823e1a42ece",
+      "bytes": 3014144,
+      "python_abi": "cp313",
+      "build_python": "3.13.16",
+      "compiler": "Zig 0.15.2 (Clang 20.1.2), x86_64-windows-gnu",
+      "configuration": "Release; AUDIO=OFF; SERVER=OFF; TESTS=OFF; SANITIZE=OFF",
+      "same_emissions_parity": {
+        "english_words": 366,
+        "russian_words": 328,
+        "comparison": "Complete aligned JSON equal to prior CPython 3.11 native baseline"
+      },
+      "runtime_libraries": [
+        "python313.dll",
+        "Windows system/UCRT DLLs"
+      ],
+      "headers_archive_sha256": "281aa0dcf97c870c93d04242df75baf48cde4594a28c5a2597579b81b3f3758f"
+    }
+  }
+}

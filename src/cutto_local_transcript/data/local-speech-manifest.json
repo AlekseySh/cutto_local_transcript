@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "bundle_id": "whisper-turbo-fp32-beam5-nemotron-v1",
+  "revision": "28674f9c393a7655da3211494b40b89671654d23",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "ff896399ba783cf13b7d08a54ddae65ed8bfa80ff58315eec0cb89b72950110f",
+      "size_bytes": 1312,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/README.md"
+    },
+    {
+      "path": "alignment/en/metadata.json",
+      "sha256": "4de23ac90b48204cb3411a6e96114c3686fff582e406978feac398a47a31d1cc",
+      "size_bytes": 435,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/alignment/en/metadata.json"
+    },
+    {
+      "path": "alignment/en/model.onnx",
+      "sha256": "d007d06d0dd450dca8d87245a62e0b1f7983f0a7a5a7578c03de6249557922a0",
+      "size_bytes": 377804319,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/alignment/en/model.onnx"
+    },
+    {
+      "path": "alignment/ru/metadata.json",
+      "sha256": "33cea0bb235c0852ec2488a3211a6b53f146c34d76228931b21cebff9eefbb34",
+      "size_bytes": 612,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/alignment/ru/metadata.json"
+    },
+    {
+      "path": "alignment/ru/model.onnx",
+      "sha256": "046c85b718f17471502e186df7daa8cf1dd2807baad5de202d0f7520e0c4e267",
+      "size_bytes": 1262314196,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/alignment/ru/model.onnx"
+    },
+    {
+      "path": "diarization/diar_config.json",
+      "sha256": "c9ca962306f145b4ddd7f74399cbbae6c37f4435364a6489a97b4ba1056791e3",
+      "size_bytes": 13184,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/diarization/diar_config.json"
+    },
+    {
+      "path": "diarization/diar_frontend.onnx",
+      "sha256": "d989c70605b36e3a1ccbf9c49d50f4c6e7ef9cb70a9a4688531f47e29619751b",
+      "size_bytes": 1186102,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/diarization/diar_frontend.onnx"
+    },
+    {
+      "path": "diarization/diar_step.int8.onnx",
+      "sha256": "a67c6ee1d8afa85ac4fb237442e40644abae91b96786d3015e95bac1f0a79f0a",
+      "size_bytes": 104653656,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/diarization/diar_step.int8.onnx"
+    },
+    {
+      "path": "licenses/NOTICE.md",
+      "sha256": "6029521dfa3e1db8568cffea32f4183d96ec667afb87be7311b8cf6d9cd2d3a1",
+      "size_bytes": 1326,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/NOTICE.md"
+    },
+    {
+      "path": "licenses/nemotron-MODEL_CARD.md",
+      "sha256": "452e2faf2c23ac260cf62fe7d346c17bf259dac6cf4e10c3c8d82e7b20a0a931",
+      "size_bytes": 1220,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/nemotron-MODEL_CARD.md"
+    },
+    {
+      "path": "licenses/nemotron-OpenMDW-1.1.txt",
+      "sha256": "2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df",
+      "size_bytes": 2619,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/nemotron-OpenMDW-1.1.txt"
+    },
+    {
+      "path": "licenses/onnxruntime-MIT.txt",
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      "size_bytes": 1073,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/onnxruntime-MIT.txt"
+    },
+    {
+      "path": "licenses/wav2vec2-en-MIT.txt",
+      "sha256": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+      "size_bytes": 1086,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/wav2vec2-en-MIT.txt"
+    },
+    {
+      "path": "licenses/wav2vec2-ru-Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size_bytes": 11358,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/wav2vec2-ru-Apache-2.0.txt"
+    },
+    {
+      "path": "licenses/whisper-MIT.txt",
+      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
+      "size_bytes": 1063,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/licenses/whisper-MIT.txt"
+    },
+    {
+      "path": "provenance.json",
+      "sha256": "525e5658cb29797bbd873266cef6534dec5318c227e2b85e8baad1a9ca885b55",
+      "size_bytes": 2770,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/provenance.json"
+    },
+    {
+      "path": "whisper/added_tokens.json",
+      "sha256": "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0",
+      "size_bytes": 34648,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/added_tokens.json"
+    },
+    {
+      "path": "whisper/config.json",
+      "sha256": "7f03dabbd212b218e8268bb3808bd2a56049173345cf027fbeebfde03d6f397d",
+      "size_bytes": 1256,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/config.json"
+    },
+    {
+      "path": "whisper/encoder.external.data",
+      "sha256": "aff4580cdfd6d7e6a82d40ed6704542c93e8cac50bfb54a22fad327e252d88b7",
+      "size_bytes": 2600325120,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/encoder.external.data"
+    },
+    {
+      "path": "whisper/generation_config.json",
+      "sha256": "cce11bfe3aaa6ae9e072ea2637caaec8795e68d9b67e655a5af16ee509681a4c",
+      "size_bytes": 3772,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/generation_config.json"
+    },
+    {
+      "path": "whisper/merges.txt",
+      "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6",
+      "size_bytes": 493869,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/merges.txt"
+    },
+    {
+      "path": "whisper/model.onnx",
+      "sha256": "2e4695747352159c84f054800e734f44aed1cf02dab8ec57c804b6393e491be8",
+      "size_bytes": 768818,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/model.onnx"
+    },
+    {
+      "path": "whisper/normalizer.json",
+      "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd",
+      "size_bytes": 52666,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/normalizer.json"
+    },
+    {
+      "path": "whisper/preprocessor_config.json",
+      "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+      "size_bytes": 340,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/preprocessor_config.json"
+    },
+    {
+      "path": "whisper/special_tokens_map.json",
+      "sha256": "baea4ea09372eb4fca86b4e4346139fd73cb807d5087e9de0948e971739c3e74",
+      "size_bytes": 2186,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/special_tokens_map.json"
+    },
+    {
+      "path": "whisper/suppression.json",
+      "sha256": "73491a381cf2a4465724e2ffe5dde6813eeb2a33cfe3452cdf6d58089e4ec0f9",
+      "size_bytes": 996,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/suppression.json"
+    },
+    {
+      "path": "whisper/tokenizer.json",
+      "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
+      "size_bytes": 2710337,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/tokenizer.json"
+    },
+    {
+      "path": "whisper/tokenizer_config.json",
+      "sha256": "844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389",
+      "size_bytes": 282843,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/tokenizer_config.json"
+    },
+    {
+      "path": "whisper/vocab.json",
+      "sha256": "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387",
+      "size_bytes": 1036558,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/vocab.json"
+    },
+    {
+      "path": "whisper/whisper-large-v3-turbo_beamsearch.onnx.data",
+      "sha256": "94ff6ad757631097abe0296a5e8ff9469b979a2f1346899b8cf4d8d0a5014983",
+      "size_bytes": 900741120,
+      "url": "https://huggingface.co/Lexibender/cutto-local-speech/resolve/28674f9c393a7655da3211494b40b89671654d23/whisper/whisper-large-v3-turbo_beamsearch.onnx.data"
+    }
+  ]
+}

@@ -11,6 +11,9 @@ dependencies = [
     "transformers==4.52.3",
 ]
 
+[project.scripts]
+cutto-transcribe = "cutto_local_transcript.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.11.32,<0.14"]
 build-backend = "uv_build"
@@ -54,12 +57,13 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["INP001", "S101"]
+"tools/*.py" = ["INP001"]
 
 [tool.basedpyright]
 pythonVersion = "3.13"
 pythonPlatform = "All"
 typeCheckingMode = "all"
-include = ["src", "tests"]
+include = ["src", "tests", "tools"]
 extraPaths = ["src"]
 
 [tool.importlinter]
@@ -72,7 +76,7 @@ ancestors = ["cutto_local_transcript"]
 depth = 10
 
 [tool.vulture]
-paths = ["src", "tests"]
+paths = ["src", "tests", "tools"]
 min_confidence = 80
 
 [tool.pytest.ini_options]

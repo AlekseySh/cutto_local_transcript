@@ -1,7 +1,7 @@
 .PHONY: build check dead-code fix import-lint lint ruff-lint test typecheck
 
 CHECK_RUN := uv run --locked
-PYTHON_PATHS := src tests
+PYTHON_PATHS := src tests tools
 PYTEST_WORKERS ?= 8
 PYTEST_DIST ?= worksteal
 

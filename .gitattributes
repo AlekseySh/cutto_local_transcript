@@ -1,0 +1,4 @@
+src/cutto_local_transcript/data/native_alignment/notices/** -text -whitespace
+src/cutto_local_transcript/data/**/*.so binary
+src/cutto_local_transcript/data/**/*.pyd binary
+src/cutto_local_transcript/data/**/*.onnx binary
