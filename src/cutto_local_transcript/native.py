@@ -5,7 +5,7 @@ import importlib.util
 import platform
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict, cast
 
 from cutto_local_transcript.assets import NATIVE_DATA, native_manifest, verify_sha256
 
@@ -19,8 +19,8 @@ EXTENSION_NAME = "whisperx_core"
 
 class AlignedWord(TypedDict):
     word: str
-    start: float
-    end: float
+    start: NotRequired[float]
+    end: NotRequired[float]
 
 
 class _AlignedSegment(TypedDict):

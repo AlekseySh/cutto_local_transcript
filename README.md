@@ -1,11 +1,8 @@
 # CUTTO Local Transcript
 
-A standalone Python project for on-device word-timed transcription. It targets the
-[CUTTO external transcription CLI v1](docs/transcription/README.md) and has no CUTTO
-installation dependency.
-
-The current package provides `info` and `doctor`. The `transcribe` command and
-CUTTO release-pair verification are planned.
+A standalone command-line transcriber for Russian and English audio. It uses the
+CPU, runs offline and produces word timestamps and speaker labels. Its JSON
+follows the [CUTTO external transcription CLI v1](docs/transcription/README.md).
 
 ## Setup
 
@@ -21,13 +18,13 @@ and `diarization` if the bundle lives elsewhere. The
 lists the pinned revision and expected files. The CLI uses local files only.
 The wheel includes the Silero VAD model and native alignment helper.
 
-Use [uv](https://docs.astral.sh/uv/) and Make for development.
+Install the CLI from this checkout using [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync --locked
 uv run cutto-transcribe info
 uv run cutto-transcribe doctor
-make check
+uv run cutto-transcribe transcribe --input audio.flac --output transcript.json
 ```
 
 `info` writes one provider JSON object to stdout without opening model weights.
@@ -35,6 +32,19 @@ make check
 alignment helper, and the model bundle's file sizes and SHA-256 hashes. It writes
 diagnostics to stderr and exits nonzero on failure. Hashing the complete model
 bundle can take several seconds.
+
+`transcribe` takes mono 16 kHz FLAC. It verifies the local model bundle before
+loading it, runs Silero voice activity detection, Whisper large-v3-turbo
+recognition with beam size five, Wav2Vec2 word alignment and Nemotron speaker
+diarization. Timestamps refer to the supplied file. The transcript is written as
+UTF-8 JSON after successful processing. The engine allows up to 80% of the
+logical CPUs available to each process, rounded down with a minimum of one.
+
+Convert other audio formats to the required input with FFmpeg.
+
+```sh
+ffmpeg -i recording.wav -map 0:a:0 -ac 1 -ar 16000 audio.flac
+```
 
 See [Development](DEVELOPMENT.md) for checks and benchmark data handling, and
 [Native alignment](tools/native_alignment.md) for provenance and rebuild steps.

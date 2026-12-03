@@ -2,9 +2,8 @@
 
 This reference describes the interface that a transcription executable implements
 to integrate with CUTTO. The JSON schemas and synthetic examples come from the
-CUTTO v1 contract. This project provides `cutto-transcribe info` and
-`cutto-transcribe doctor`. The `transcribe` command and release-pair
-verification are planned.
+CUTTO v1 contract. This project implements the commands below as
+`cutto-transcribe`.
 
 ## Commands
 

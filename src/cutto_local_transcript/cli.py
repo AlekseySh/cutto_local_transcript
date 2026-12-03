@@ -1,10 +1,52 @@
+from __future__ import annotations
+
 import argparse
 import json
 import sys
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import cast
 
 from cutto_local_transcript.doctor import run_doctor
 from cutto_local_transcript.identity import provider_info
+from cutto_local_transcript.runtime import configure_compute
+
+
+def _transcribe_file(input_path: Path, output_path: Path) -> None:
+    source = input_path.resolve(strict=True)
+    output = output_path.absolute()
+    match source == output.resolve():
+        case True:
+            message = "The transcript output path must differ from the audio input."
+            raise ValueError(message)
+        case False:
+            pass
+
+    threads = configure_compute()
+    from cutto_local_transcript.transcriber import transcribe  # noqa: PLC0415 - keep info cheap
+
+    temporary = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=output.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            transcript = transcribe(source, threads=threads)
+            json.dump(transcript, stream, ensure_ascii=False, allow_nan=False)
+            _ = stream.write("\n")
+        _ = temporary.replace(output)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _run_transcribe(input_path: Path, output_path: Path) -> int:
+    try:
+        _transcribe_file(input_path, output_path)
+    except Exception as error:  # noqa: BLE001 - CLI boundary for native and external tool failures
+        _ = sys.stderr.write(f"cutto-transcribe transcribe: {error}\n")
+        return 1
+    return 0
 
 
 def main() -> int:
@@ -12,9 +54,15 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     _ = commands.add_parser("info", help="print the provider identity as JSON")
     _ = commands.add_parser("doctor", help="check the offline runtime and model bundle")
-    match cast("str", parser.parse_args().command):
+    transcribe = commands.add_parser("transcribe", help="transcribe local audio offline")
+    _ = transcribe.add_argument("--input", type=Path, required=True, help="mono 16 kHz FLAC file")
+    _ = transcribe.add_argument("--output", type=Path, required=True, help="transcript JSON file")
+    args = parser.parse_args()
+    match cast("str", args.command):
         case "info":
             _ = sys.stdout.write(f"{json.dumps(provider_info())}\n")
             return 0
+        case "transcribe":
+            return _run_transcribe(cast("Path", args.input), cast("Path", args.output))
         case _:
             return run_doctor()

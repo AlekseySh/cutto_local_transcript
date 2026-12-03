@@ -34,3 +34,18 @@ def resolve_ffmpeg() -> str:
 
 def resolve_ffprobe() -> str:
     return _resolve("ffprobe")
+
+
+def configure_compute() -> int:
+    # Limit native helper pools before importing NumPy, ONNX Runtime or tokenizers.
+    os.environ.update(
+        OMP_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        VECLIB_MAXIMUM_THREADS="1",
+        TOKENIZERS_PARALLELISM="false",
+        HF_HUB_OFFLINE="1",
+        HF_HUB_DISABLE_TELEMETRY="1",
+        TRANSFORMERS_VERBOSITY="error",
+    )
+    return max(1, 4 * (os.process_cpu_count() or 1) // 5)

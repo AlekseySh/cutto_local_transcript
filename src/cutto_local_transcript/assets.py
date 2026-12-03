@@ -72,8 +72,8 @@ def verify_sha256(path: Path, expected: str) -> None:
             raise ValueError(message)
 
 
-def verify_model_bundle() -> None:
-    root = model_root()
+def verify_model_bundle(root: Path | None = None) -> None:
+    root = model_root() if root is None else root
     for item in model_manifest()["files"]:
         path = root / item["path"]
         size = path.stat().st_size

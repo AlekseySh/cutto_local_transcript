@@ -65,6 +65,7 @@ pythonPlatform = "All"
 typeCheckingMode = "all"
 include = ["src", "tests", "tools"]
 extraPaths = ["src"]
+stubPath = "typings"
 
 [tool.importlinter]
 root_package = "cutto_local_transcript"
