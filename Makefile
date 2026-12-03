@@ -1,4 +1,4 @@
-.PHONY: build check dead-code fix import-lint lint ruff-lint score-speech test typecheck
+.PHONY: build check dead-code fix import-lint lint ruff-lint score-speech smoke test typecheck
 
 CHECK_RUN := uv run --locked
 PYTHON_PATHS := src tests tools
@@ -27,6 +27,11 @@ typecheck:
 
 test:
 	$(CHECK_RUN) pytest -n $(PYTEST_WORKERS) --dist $(PYTEST_DIST) $(PYTEST_ARGS)
+
+smoke: export CUTTO_SMOKE_AUDIO := $(AUDIO)
+smoke: export CUTTO_SMOKE_LANGUAGE := $(LANGUAGE)
+smoke:
+	$(CHECK_RUN) pytest tests/test_cli.py::test_installed_transcription_smoke
 
 score-speech:
 	@$(CHECK_RUN) python tools/score_speech.py $(SCORE_ARGS)

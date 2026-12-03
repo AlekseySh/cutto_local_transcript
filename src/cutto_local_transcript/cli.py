@@ -49,10 +49,26 @@ def _run_transcribe(input_path: Path, output_path: Path) -> int:
     return 0
 
 
+def _cutto_config() -> dict[str, str | int]:
+    executable = Path(sys.argv[0]).absolute()
+    if sys.platform == "win32":
+        executable = executable.with_suffix(".exe")
+    info = provider_info()
+    return {
+        "provider": "external",
+        "executable": str(executable),
+        "protocol_version": info["protocol_version"],
+        "module_id": info["module_id"],
+        "model_id": info["model_id"],
+        "cache_identity": info["cache_identity"],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="cutto-transcribe")
     commands = parser.add_subparsers(dest="command", required=True)
     _ = commands.add_parser("info", help="print the provider identity as JSON")
+    _ = commands.add_parser("cutto-config", help="print CUTTO provider configuration as JSON")
     _ = commands.add_parser("doctor", help="check the offline runtime and model bundle")
     transcribe = commands.add_parser("transcribe", help="transcribe local audio offline")
     _ = transcribe.add_argument("--input", type=Path, required=True, help="mono 16 kHz FLAC file")
@@ -61,6 +77,9 @@ def main() -> int:
     match cast("str", args.command):
         case "info":
             _ = sys.stdout.write(f"{json.dumps(provider_info())}\n")
+            return 0
+        case "cutto-config":
+            _ = sys.stdout.write(f"{json.dumps(_cutto_config(), indent=2)}\n")
             return 0
         case "transcribe":
             return _run_transcribe(cast("Path", args.input), cast("Path", args.output))

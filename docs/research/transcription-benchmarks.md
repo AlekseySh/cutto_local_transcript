@@ -8,7 +8,8 @@ for the pinned revision and file digests.
 
 The tables report aggregate results from two short human-annotated fixtures and
 earlier experiments. Recordings, annotations, transcripts and raw results stay
-private. Redistribution rights for the Russian reference remain unverified.
+private. Redistribution rights for both the Russian and English references
+remain unverified.
 
 ## Standalone CLI on macOS
 

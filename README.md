@@ -22,9 +22,9 @@ Install the CLI from this checkout using [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync --locked
-uv run cutto-transcribe info
-uv run cutto-transcribe doctor
-uv run cutto-transcribe transcribe --input audio.flac --output transcript.json
+uv run --locked cutto-transcribe info
+uv run --locked cutto-transcribe doctor
+uv run --locked cutto-transcribe transcribe --input audio.flac --output transcript.json
 ```
 
 `info` writes one provider JSON object to stdout without opening model weights.
@@ -46,10 +46,68 @@ Convert other audio formats to the required input with FFmpeg.
 ffmpeg -i recording.wav -map 0:a:0 -ac 1 -ar 16000 audio.flac
 ```
 
-Use [the speech scorer](docs/transcription/scoring.md) to measure word error
-rate, exact-match timing and speaker labels against your own annotated audio.
-See [transcription measurements](docs/research/transcription-benchmarks.md) for
-accuracy and speed comparisons and the experiments behind the CPU pipeline.
+## Use with CUTTO
+
+Run the CLI's `doctor` first. Then print the provider selection with the absolute
+path to the installed CLI (`.exe` on Windows).
+
+```sh
+uv run --locked cutto-transcribe cutto-config
+```
+
+Finish active CUTTO work and stop CUTTO MCP. Save the printed object as UTF-8 in
+`~/.cutto/transcription-provider.json` on macOS or
+`%USERPROFILE%\.cutto\transcription-provider.json` on Windows. Restart CUTTO MCP,
+reconnect the chat and check `get_project_status` for the selected model and
+executable availability. Run `cutto-config` again after moving the executable
+or changing the provider identity. The command only prints JSON. See the
+[provider selection contract](docs/transcription/README.md#provider-identity).
+
+To switch back, finish active work, stop CUTTO MCP and replace the same file
+with `{"provider": "elevenlabs"}`. Restart MCP and reconnect. CUTTO keeps
+compatible transcripts for both providers.
+
+### Tested combination
+
+On December 4, 2026, module 0.1.0 (CLI v1) and CUTTO development snapshot
+`4a203f7d` were checked on macOS with isolated configuration and caches. On a
+303.424 s recording, the default ElevenLabs selection reused a cached transcript
+with 456 words. The external module generated 411 words in 104 s and attributed
+409 to two speaker labels. An excerpt also passed validation. After switching
+providers and making the external executable unavailable at its saved path,
+both caches could be reused without a credential request. The check left the
+live project untouched. Windows and packaged release acceptance remain pending.
+
+## Smoke test and private benchmarks
+
+Use a mono 16 kHz FLAC with clear Russian or English speech and supply its
+expected language. The smoke test runs `doctor`, `info` and `transcribe` as
+subprocesses. It checks the v1 schemas, provider identity, recognized language,
+nonempty words and interval bounds against the decoded audio duration.
+
+```sh
+make smoke AUDIO=.local/ru.flac LANGUAGE=ru
+make smoke AUDIO=.local/en.flac LANGUAGE=en
+```
+
+For a private benchmark, prepare independent word annotations on each input
+file's clock. Keep the FLACs, annotations, transcripts and scores under
+`.local/`. For example, with `ru.flac`, `en.flac` and the two reference JSON
+files in `.local/benchmark/`, run this from the repository root.
+
+```sh
+for lang in ru en; do
+  uv run --locked cutto-transcribe transcribe \
+    --input ".local/benchmark/${lang}.flac" --output ".local/benchmark/${lang}.json" &&
+  make score-speech \
+    SCORE_ARGS="--reference .local/benchmark/${lang}-reference.json --prediction .local/benchmark/${lang}.json" \
+    > ".local/benchmark/${lang}-scores.json"
+done
+```
+
+See [Score a transcript](docs/transcription/scoring.md) for the reference
+format and [transcription measurements](docs/research/transcription-benchmarks.md)
+for accuracy and speed comparisons.
 
 See [Development](DEVELOPMENT.md) for checks and benchmark data handling, and
 [Native alignment](tools/native_alignment.md) for provenance and rebuild steps.

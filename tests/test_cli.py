@@ -5,45 +5,72 @@ import sys
 import sysconfig
 from importlib.metadata import version
 from pathlib import Path
-from typing import cast
+from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict, cast
 
+import pytest
 from jsonschema import validate
+from referencing.jsonschema import DRAFT202012, EMPTY_REGISTRY
 
+from cutto_local_transcript.audio import decoded_audio
+from cutto_local_transcript.const import LocalSpeech
 from cutto_local_transcript.identity import DISTRIBUTION, ProviderInfo
 
 PROTOCOL = Path(__file__).resolve().parents[1] / "docs" / "transcription"
+SMOKE_AUDIO = os.environ.get("CUTTO_SMOKE_AUDIO")
+
+
+class _Interval(TypedDict):
+    start_sec: float
+    end_sec: float
+
+
+class _SmokeTranscript(TypedDict):
+    provider: ProviderInfo
+    language: str
+    words: list[_Interval]
+    sound_events: NotRequired[list[_Interval]]
+
+
+def _entrypoint() -> Path:
+    name = "cutto-transcribe.exe" if sys.platform == "win32" else "cutto-transcribe"
+    return Path(sysconfig.get_path("scripts")) / name
+
+
+def _schema(filename: str) -> dict[str, object]:
+    return cast("dict[str, object]", json.loads((PROTOCOL / filename).read_bytes()))
 
 
 def _run_cli(
-    command: str, model_root: Path, *arguments: str | Path
+    command: str, *arguments: str | Path, model_root: Path | None = None, timeout: int = 10
 ) -> subprocess.CompletedProcess[str]:
-    name = "cutto-transcribe.exe" if sys.platform == "win32" else "cutto-transcribe"
-    entrypoint = Path(sysconfig.get_path("scripts")) / name
+    environment = os.environ.copy()
+    if model_root is not None:
+        environment["CUTTO_LOCAL_MODELS"] = str(model_root)
     return subprocess.run(  # noqa: S603 - installed CLI with a fixed command
-        (entrypoint, command, *arguments),
-        env={**os.environ, "CUTTO_LOCAL_MODELS": str(model_root)},
+        (_entrypoint(), command, *arguments),
+        env=environment,
         capture_output=True,
         encoding="utf-8",
-        timeout=10,
+        timeout=timeout,
         check=False,
     )
 
 
 def test_installed_info_matches_v1_and_is_independent_of_model_location(tmp_path: Path) -> None:
-    first = _run_cli("info", tmp_path / "missing models")
-    second = _run_cli("info", tmp_path / "другая папка")
+    first = _run_cli("info", model_root=tmp_path / "missing models")
+    second = _run_cli("info", model_root=tmp_path / "другая папка")
     assert first.returncode == second.returncode == 0
     assert first.stderr == second.stderr == ""
-    schema = cast("dict[str, object]", json.loads((PROTOCOL / "info.schema.json").read_bytes()))
     info = cast("ProviderInfo", json.loads(first.stdout))
-    validate(info, schema)
+    validate(info, _schema("info.schema.json"))
     assert info["module_version"] == version(DISTRIBUTION)
     assert info == json.loads(second.stdout)
 
 
 def test_installed_doctor_uses_stderr_and_fails_for_missing_models(tmp_path: Path) -> None:
     root = tmp_path / "missing models"
-    result = _run_cli("doctor", root)
+    result = _run_cli("doctor", model_root=root)
     assert result.returncode == 1
     assert result.stdout == ""
     assert "model bundle" in result.stderr
@@ -57,7 +84,7 @@ def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     _ = output.write_text("previous output", encoding="utf-8")
     root = tmp_path / "missing models"
 
-    result = _run_cli("transcribe", root, "--input", source, "--output", output)
+    result = _run_cli("transcribe", "--input", source, "--output", output, model_root=root)
 
     assert result.returncode == 1
     assert result.stdout == ""
@@ -65,3 +92,58 @@ def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     assert root.name in result.stderr
     assert output.read_text(encoding="utf-8") == "previous output"
     assert set(tmp_path.iterdir()) == {source, output}
+
+
+def test_installed_cutto_config_prints_selection_without_models_or_writes(tmp_path: Path) -> None:
+    model_root = tmp_path / "missing models"
+    info = _run_cli("info", model_root=model_root)
+    result = _run_cli("cutto-config", model_root=model_root)
+    assert info.returncode == result.returncode == 0
+    assert result.stderr == ""
+    expected = cast("dict[str, object]", json.loads(info.stdout))
+    del expected["module_version"]
+    assert json.loads(result.stdout) == {
+        **expected,
+        "provider": "external",
+        "executable": str(_entrypoint()),
+    }
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(SMOKE_AUDIO is None, reason="run make smoke with a speech FLAC")
+def test_installed_transcription_smoke() -> None:
+    assert SMOKE_AUDIO, "Set AUDIO to a mono 16 kHz FLAC with speech"
+    source = Path(SMOKE_AUDIO).resolve(strict=True)
+    language = os.environ["CUTTO_SMOKE_LANGUAGE"]
+    assert language in {"ru", "en"}, "Set LANGUAGE=ru or LANGUAGE=en"
+    with decoded_audio(source) as audio:
+        duration = audio.samples / LocalSpeech.SAMPLE_RATE
+
+    doctor = _run_cli("doctor", timeout=120)
+    assert doctor.returncode == 0, doctor.stderr
+    assert not doctor.stdout
+    info = _run_cli("info")
+    assert info.returncode == 0, info.stderr
+    provider = cast("ProviderInfo", json.loads(info.stdout))
+    info_schema = _schema("info.schema.json")
+    validate(provider, info_schema)
+
+    with TemporaryDirectory(prefix="cutto-smoke-") as directory:
+        output = Path(directory) / "результат smoke.json"
+        result = _run_cli("transcribe", "--input", source, "--output", output, timeout=3600)
+        assert result.returncode == 0, result.stderr
+        assert not result.stdout
+        transcript = cast("_SmokeTranscript", json.loads(output.read_bytes()))
+    registry = EMPTY_REGISTRY.with_resource(
+        "info.schema.json", DRAFT202012.create_resource(info_schema)
+    )
+    validate(transcript, _schema("transcript.schema.json"), registry=registry)
+    assert transcript["provider"] == provider
+    assert transcript["language"] == language
+    assert transcript["words"], "The speech fixture yielded an empty transcript"
+    for intervals in (transcript["words"], transcript.get("sound_events", [])):
+        previous_start = 0.0
+        for interval in intervals:
+            start, end = interval["start_sec"], interval["end_sec"]
+            assert previous_start <= start < end <= duration
+            previous_start = start
