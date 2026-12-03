@@ -67,6 +67,19 @@ start/end points of wall-time and memory measurement. Keep annotations
 independent of the models being compared. Use shareable or synthetic media
 for published runs.
 
+### Algorithm 2 on macOS
+
+On December 4, 2026, module 0.1.1 (algorithm 2, revision `b549fca`) ran the
+same two annotated fixtures. The full CLI runs took 50.49 s for RU and
+55.17 s for EN. Whisper received the same speech chunks. WER, boundary
+coverage and word speaker labels matched the standalone baseline above.
+These single runs do not isolate the cost of the algorithm change.
+
+The Russian run flagged one word end and shortened it, moving mean absolute
+boundary error from 84.14 to 82.50 ms. The English run flagged one word end
+and preserved its original interval. Median and P90 boundary errors matched
+the baseline for both fixtures.
+
 ## Why this configuration
 
 **Whisper size and search.** On November 6, a fresh same-host comparison used
@@ -176,7 +189,9 @@ of 442 (3.39%) in other Russian clips. A separate English podcast sample had
 These are observed rule trigger rates for those samples. They do not estimate
 the frequency of alignment errors or a language-level effect.
 
-The [v1 contract](../transcription/README.md#transcript-json) supports
-`end_doubtful` for an uncertain end. The standalone CLI has no uncertainty
-detector or second pass. Reproducing the signal with the shipped ONNX models
-and measuring its cost and false positives remain open.
+The standalone CLI in 0.1.1 implements a conservative rule for words that
+span a gap between padded Silero speech regions. It flags the uncertain end
+with `end_doubtful` under the [v1 contract](../transcription/README.md#transcript-json).
+Shortening also requires lexical CTC frames in the word that all precede the
+gap. The December 3 attention experiment above evaluated a separate tail
+detector. The shipped rule has yet to be evaluated in a blind listening test.
