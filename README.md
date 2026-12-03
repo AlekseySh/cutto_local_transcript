@@ -46,5 +46,8 @@ Convert other audio formats to the required input with FFmpeg.
 ffmpeg -i recording.wav -map 0:a:0 -ac 1 -ar 16000 audio.flac
 ```
 
+Use [the speech scorer](docs/transcription/scoring.md) to measure word error
+rate, exact-match timing and speaker labels against your own annotated audio.
+
 See [Development](DEVELOPMENT.md) for checks and benchmark data handling, and
 [Native alignment](tools/native_alignment.md) for provenance and rebuild steps.
