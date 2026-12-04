@@ -9,8 +9,10 @@ from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, cast
 
 from cutto_local_transcript.doctor import run_doctor
+from cutto_local_transcript.download import download_models
 from cutto_local_transcript.identity import provider_info
 from cutto_local_transcript.runtime import configure_compute
+from cutto_local_transcript.self_test import run_self_test
 
 if TYPE_CHECKING:
     from cutto_local_transcript.transcriber import Progress, ProgressEvent
@@ -61,26 +63,17 @@ def _run_transcribe(input_path: Path, output_path: Path) -> int:
     return 0
 
 
-def _cutto_config() -> dict[str, str | int]:
-    executable = Path(sys.argv[0]).absolute()
-    if sys.platform == "win32":
-        executable = executable.with_suffix(".exe")
-    info = provider_info()
-    return {
-        "provider": "external",
-        "executable": str(executable),
-        "protocol_version": info["protocol_version"],
-        "module_id": info["module_id"],
-        "model_id": info["model_id"],
-        "cache_identity": info["cache_identity"],
-    }
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(prog="cutto-transcribe")
     commands = parser.add_subparsers(dest="command", required=True)
     _ = commands.add_parser("info", help="print the provider identity as JSON")
-    _ = commands.add_parser("cutto-config", help="print CUTTO provider configuration as JSON")
+    _ = commands.add_parser("download-models", help="download and verify the pinned model bundle")
+    self_test = commands.add_parser(
+        "self-test", help="verify transcription with the release samples"
+    )
+    _ = self_test.add_argument(
+        "--fixtures", type=Path, required=True, help="extracted fixture directory"
+    )
     _ = commands.add_parser("doctor", help="check the offline runtime and model bundle")
     transcribe = commands.add_parser("transcribe", help="transcribe local audio offline")
     _ = transcribe.add_argument("--input", type=Path, required=True, help="mono 16 kHz FLAC file")
@@ -90,9 +83,10 @@ def main() -> int:
         case "info":
             _ = sys.stdout.write(f"{json.dumps(provider_info())}\n")
             return 0
-        case "cutto-config":
-            _ = sys.stdout.write(f"{json.dumps(_cutto_config(), indent=2)}\n")
-            return 0
+        case "download-models":
+            return download_models()
+        case "self-test":
+            return run_self_test(cast("Path", args.fixtures))
         case "transcribe":
             return _run_transcribe(cast("Path", args.input), cast("Path", args.output))
         case _:

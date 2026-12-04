@@ -68,9 +68,8 @@ def test_installed_info_matches_v1_and_is_independent_of_model_location(tmp_path
     assert info == json.loads(second.stdout)
 
 
-@pytest.mark.parametrize("command", ["info", "cutto-config"])
-def test_identity_commands_do_not_import_compute_runtime(
-    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_info_does_not_import_compute_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for module in ("numpy", "onnxruntime", "tokenizers", "transformers"):
         _ = (tmp_path / f"{module}.py").write_text(
@@ -78,7 +77,7 @@ def test_identity_commands_do_not_import_compute_runtime(
         )
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
 
-    result = _run_cli(command)
+    result = _run_cli("info")
 
     assert result.returncode == 0, result.stderr
 
@@ -190,20 +189,16 @@ def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     assert set(tmp_path.iterdir()) == {source, output}
 
 
-def test_installed_cutto_config_prints_selection_without_models_or_writes(tmp_path: Path) -> None:
-    model_root = tmp_path / "missing models"
-    info = _run_cli("info", model_root=model_root)
-    result = _run_cli("cutto-config", model_root=model_root)
-    assert info.returncode == result.returncode == 0
-    assert result.stderr == ""
-    expected = cast("dict[str, object]", json.loads(info.stdout))
-    del expected["module_version"]
-    assert json.loads(result.stdout) == {
-        **expected,
-        "provider": "external",
-        "executable": str(_entrypoint()),
-    }
-    assert not list(tmp_path.iterdir())
+def test_cli_does_not_offer_cutto_configuration() -> None:
+    result = _run_cli("--help")
+    assert result.returncode == 0
+    assert "cutto-config" not in result.stdout
+
+
+def test_self_test_requires_an_extracted_fixture_directory(tmp_path: Path) -> None:
+    result = _run_cli("self-test", "--fixtures", tmp_path / "missing fixtures")
+    assert result.returncode == 1
+    assert "missing fixtures" in result.stderr
 
 
 @pytest.mark.skipif(SMOKE_AUDIO is None, reason="run make smoke with a speech FLAC")

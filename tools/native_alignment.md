@@ -66,8 +66,7 @@ ordinary native-Python configuration, but were not the retained build path.
 
 After rebuilding, inspect the architecture/import table, run actual CPython
 3.13 import and same-emissions EN/RU parity on the target host, and update the
-binary hash/provenance in the manifest. The retained 2026-11-06 postprocessing checks matched the prior CPython 3.11
-baseline on both platforms for all 366 English and 328 Russian words. Run
+binary hash and provenance in the manifest. Run
 `cutto-transcribe doctor` on each target after installing the rebuilt wheel.
 
 ## Redistribution
@@ -76,5 +75,5 @@ baseline on both platforms for all 366 English and 328 Russian words. Run
 notice and notices for pybind11, nlohmann JSON, SQLiteCpp, SQLite, utf8proc and
 Unicode. The Moses abbreviation data is identified by upstream as LGPL-2.1. The full license and unmodified corresponding data are included. The compact
 `source.tar.gz` includes the exact native source, adapter, CMake files and
-embedded Moses data, enabling inspection and rebuilding without private media.
+embedded Moses data, enabling inspection and rebuilding.
 The manifest pins the dependency source archive URLs and hashes.

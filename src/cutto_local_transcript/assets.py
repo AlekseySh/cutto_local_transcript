@@ -9,16 +9,17 @@ NATIVE_DATA = DATA / "native_alignment"
 MODELS_ENV = "CUTTO_LOCAL_MODELS"
 
 
-class _ModelFile(TypedDict):
+class ModelFile(TypedDict):
     path: str
     sha256: str
     size_bytes: int
+    url: str
 
 
 class ModelManifest(TypedDict):
     bundle_id: str
     revision: str
-    files: list[_ModelFile]
+    files: list[ModelFile]
 
 
 class _NativeTarget(TypedDict):
@@ -67,16 +68,19 @@ def verify_sha256(path: Path, expected: str) -> None:
             raise ValueError(message)
 
 
+def verify_model_file(path: Path, item: ModelFile) -> None:
+    size = path.stat().st_size
+    match size == item["size_bytes"]:
+        case True:
+            verify_sha256(path, item["sha256"])
+        case False:
+            message = (
+                f"Incorrect file size for {path} (expected {item['size_bytes']}, found {size})"
+            )
+            raise ValueError(message)
+
+
 def verify_model_bundle(root: Path | None = None) -> None:
     root = model_root() if root is None else root
     for item in model_manifest()["files"]:
-        path = root / item["path"]
-        size = path.stat().st_size
-        match size == item["size_bytes"]:
-            case True:
-                verify_sha256(path, item["sha256"])
-            case False:
-                message = (
-                    f"Incorrect file size for {path} (expected {item['size_bytes']}, found {size})"
-                )
-                raise ValueError(message)
+        verify_model_file(root / item["path"], item)

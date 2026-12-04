@@ -8,7 +8,7 @@ def _search_path() -> str:
     locations = os.get_exec_path()
     match sys.platform:
         case "darwin":
-            locations.extend(("/opt/homebrew/bin", "/usr/local/bin"))
+            locations.extend(("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"))
         case "win32":
             local_app_data = Path(
                 os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))

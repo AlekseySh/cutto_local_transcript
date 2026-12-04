@@ -1,6 +1,7 @@
 # Development
 
-Install Python 3.13, uv and Make. Run commands from the repository root.
+Use the CPython version in `.python-version`, uv and Make. Run commands from the
+repository root. See [Install](INSTALL.md) for runtime setup and verification.
 
 | Command | Purpose |
 | --- | --- |
@@ -14,13 +15,13 @@ Install Python 3.13, uv and Make. Run commands from the repository root.
 | `make build` | Build a wheel in `dist/`. |
 
 Test public behavior with pytest. Keep runtime dependencies limited to the local
-transcription stack. The [v1 contract](docs/transcription/README.md) defines the JSON
-and command boundary. Change the schema examples and their tests together when the
-reference changes.
+transcription stack. Update the [v1 contract](docs/transcription/README.md),
+examples and tests together when the command or JSON interface changes.
 
-## Data handling
+Run `cutto-transcribe self-test` with the released samples on each supported
+platform when checking an installation. To test another audio file, use
+`make smoke AUDIO=.local/clip.flac LANGUAGE=ru` (or `LANGUAGE=en`).
 
-Keep external models, credentials, recordings, annotations and transcripts out
-of Git. Use `.local/` for working data and synthetic examples for tracked tests.
-Store reports and measurements only in the main private CUTTO repository.
-Identify the exact module version and tested commit for each run.
+Keep model files, credentials, working recordings, annotations, transcripts and
+measurements out of Git. Use `.local/` for local working data and synthetic
+examples for tracked tests.

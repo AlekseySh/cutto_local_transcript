@@ -3,6 +3,10 @@ name = "cutto-local-transcript"
 version = "0.2.0"
 description = "Local transcription for the CUTTO external transcription CLI"
 readme = "README.md"
+license-files = [
+    "LICENSE",
+    "src/cutto_local_transcript/data/native_alignment/notices/*",
+]
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "numpy>=2.5.1",

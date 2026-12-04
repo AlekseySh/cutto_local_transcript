@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cutto_local_transcript import assets
+from cutto_local_transcript import assets, download
 from cutto_local_transcript.native import load_native_alignment
 
 
@@ -23,6 +23,7 @@ def test_pinned_bundle_detects_missing_and_corrupted_files(
                 "path": "model.onnx",
                 "size_bytes": len(model),
                 "sha256": hashlib.sha256(model).hexdigest(),
+                "url": "https://example.com/model.onnx",
             }
         ],
     }
@@ -39,6 +40,45 @@ def test_pinned_bundle_detects_missing_and_corrupted_files(
         assets.verify_model_bundle()
     _ = path.write_bytes(model)
     assets.verify_model_bundle()
+
+
+@pytest.mark.parametrize("bad_download", [b"short", b"wrong data"])
+def test_download_installs_only_verified_files(
+    bad_download: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = b"model data"
+    root = tmp_path / "models"
+    source = tmp_path / "download.onnx"
+    installed = root / "nested" / "model.onnx"
+    installed.parent.mkdir(parents=True)
+    _ = installed.write_bytes(b"original")
+    manifest: assets.ModelManifest = {
+        "bundle_id": "test-bundle",
+        "revision": "test-revision",
+        "files": [
+            {
+                "path": "nested/model.onnx",
+                "size_bytes": len(model),
+                "sha256": hashlib.sha256(model).hexdigest(),
+                "url": source.as_uri(),
+            }
+        ],
+    }
+    monkeypatch.setattr(download, "model_manifest", lambda: manifest)
+    monkeypatch.setenv(assets.MODELS_ENV, str(root))
+    _ = source.write_bytes(bad_download)
+
+    assert download.download_models() == 1
+    assert installed.read_bytes() == b"original"
+    assert set(installed.parent.iterdir()) == {installed}
+
+    _ = source.write_bytes(model)
+    assert download.download_models() == 0
+    assert installed.read_bytes() == model
+
+    source.unlink()
+    assert download.download_models() == 0
+    assert installed.read_bytes() == model
 
 
 def test_shipped_assets_match_pinned_hashes_and_include_notices() -> None:
