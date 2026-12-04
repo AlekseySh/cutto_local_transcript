@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import platform
 import sys
+from contextlib import nullcontext
 from io import BytesIO
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import numpy as np
 import pytest
 
 from cutto_local_transcript import recognize as recognition
+from cutto_local_transcript import transcriber as pipeline
 from cutto_local_transcript.audio import AudioSource, SpeechChunk
 from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.native import load_native_alignment
@@ -24,12 +26,14 @@ from cutto_local_transcript.transcriber import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from numpy.typing import NDArray
 
     from cutto_local_transcript.native import AlignedWord
+    from cutto_local_transcript.transcriber import ProgressEvent
+    from cutto_local_transcript.transcript import Word
 
 
 @pytest.mark.parametrize(
@@ -91,16 +95,81 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     rate = LocalSpeech.SAMPLE_RATE
     audio = AudioSource(BytesIO(np.zeros(rate, dtype=np.float32).tobytes()))
     chunks = (SpeechChunk(((0, rate),)),)
+    report_position = Mock()
     if length == LocalSpeech.MAX_TOKENS and not eos:
         with pytest.raises(ValueError, match="token limit without an end token"):
-            _ = recognition.recognize(audio, chunks, tmp_path, 1)
+            _ = recognition.recognize(audio, chunks, tmp_path, 1, report_position=report_position)
         decode.assert_not_called()
+        report_position.assert_called_once_with(0)
     else:
-        assert recognition.recognize(audio, chunks, tmp_path, 1) == (
+        assert recognition.recognize(
+            audio, chunks, tmp_path, 1, report_position=report_position
+        ) == (
             (Segment(chunks[0], "hello"),),
             "en",
         )
         decode.assert_called_once_with([0], skip_special_tokens=True)
+        assert report_position.call_args_list == [call(0), call(rate)]
+
+
+@pytest.mark.parametrize(
+    ("regions", "positions"),
+    [
+        pytest.param(((1, 2), (3, 4)), (0, 2, 4, 5), id="skipped-silence"),
+        pytest.param(((1, 5),), (0, 5), id="speech-through-end"),
+        pytest.param((), (), id="no-speech"),
+    ],
+)
+def test_progress_covers_supplied_file_before_alignment(
+    regions: tuple[tuple[int, int], ...],
+    positions: tuple[int, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rate = LocalSpeech.SAMPLE_RATE
+    audio = AudioSource(BytesIO(np.zeros(5 * rate, dtype=np.float32).tobytes()))
+    chunks = tuple(SpeechChunk(((start * rate, end * rate),)) for start, end in regions)
+    monkeypatch.setattr(AudioSource, "speech_chunks", Mock(return_value=chunks))
+    monkeypatch.setattr(pipeline, "decoded_audio", Mock(return_value=nullcontext(audio)))
+    monkeypatch.setattr(pipeline, "model_root", Mock(return_value=tmp_path))
+    monkeypatch.setattr(pipeline, "verify_model_bundle", Mock())
+    monkeypatch.setattr(pipeline, "verify_silero", Mock())
+    monkeypatch.setattr(pipeline, "SileroVAD", Mock())
+
+    events: list[ProgressEvent] = []
+    expected: list[ProgressEvent] = [
+        {"phase": "transcribing", "processed_seconds": seconds, "total_seconds": 5}
+        for seconds in positions
+    ]
+    expected.append({"phase": "finalizing"})
+
+    def recognize(
+        _audio: AudioSource,
+        chunks: tuple[SpeechChunk, ...],
+        _directory: Path,
+        _threads: int,
+        *,
+        report_position: Callable[[int], None],
+    ) -> tuple[tuple[Segment, ...], str]:
+        assert not events
+        report_position(0)
+        for chunk in chunks:
+            report_position(chunk.end)
+        return tuple(Segment(chunk, "speech") for chunk in chunks), "en"
+
+    def align_after_finalizing(*_args: object) -> list[Word]:
+        assert events == expected
+        return []
+
+    align = Mock(side_effect=align_after_finalizing)
+    monkeypatch.setattr(pipeline, "recognize", recognize)
+    monkeypatch.setattr(pipeline, "_align", align)
+
+    transcript = pipeline.transcribe(tmp_path / "input.flac", threads=1, progress=events.append)
+
+    assert events == expected
+    assert align.call_count == bool(chunks)
+    assert transcript["words"] == []
 
 
 def test_language_samples_favor_spread_out_chunks_with_speech() -> None:

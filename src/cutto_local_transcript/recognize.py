@@ -14,7 +14,7 @@ from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.onnx import load_session
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -35,7 +35,12 @@ class Segment:
 
 
 def recognize(
-    audio: AudioSource, chunks: tuple[SpeechChunk, ...], directory: Path, threads: int
+    audio: AudioSource,
+    chunks: tuple[SpeechChunk, ...],
+    directory: Path,
+    threads: int,
+    *,
+    report_position: Callable[[int], None] | None = None,
 ) -> tuple[tuple[Segment, ...], str]:
     tokenizer = Tokenizer.from_file(str(directory / LocalSpeechFiles.TOKENIZER))
     extractor = WhisperFeatureExtractor.from_pretrained(str(directory), local_files_only=True)
@@ -74,6 +79,8 @@ def recognize(
     prefix_mask = np.ones((1, tokenizer.get_vocab_size()), dtype=np.int32)
     prefix_mask[:, suppression["suppress_blank"]] = 0
     segments: list[Segment] = []
+    if report_position is not None:
+        report_position(0)
     for chunk in chunks:
         features = sampled.pop(chunk, None)
         if features is None:
@@ -105,6 +112,8 @@ def recognize(
             [token for token in generated[:stop] if token < end_token], skip_special_tokens=True
         )
         segments.append(Segment(chunk, " ".join(text.split())))
+        if report_position is not None:
+            report_position(chunk.end)
     return tuple(segments), language
 
 

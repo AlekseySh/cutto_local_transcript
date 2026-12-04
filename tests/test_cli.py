@@ -122,6 +122,57 @@ raise ImportError("offline settings were applied before ONNX Runtime import")
     assert "offline settings were applied before ONNX Runtime import" in result.stderr
 
 
+@pytest.mark.parametrize("setting", [None, "0", "1"])
+def test_progress_is_opt_in_and_precedes_compute_imports(
+    setting: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CUTTO_TRANSCRIPTION_PROGRESS", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("CUTTO_TRANSCRIPTION_PROGRESS", setting)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    _ = (tmp_path / "numpy.py").write_text(
+        'raise ImportError("transcription imported NumPy")\n', encoding="utf-8"
+    )
+    source = tmp_path / "input.flac"
+    source.touch()
+
+    result = _run_cli("transcribe", "--input", source, "--output", tmp_path / "output.json")
+
+    assert result.returncode == 1
+    assert not result.stdout
+    *events, diagnostic = result.stderr.splitlines()
+    expected = [{"phase": "preparing"}] if setting == "1" else []
+    assert [json.loads(event) for event in events] == expected
+    assert diagnostic == "cutto-transcribe transcribe: transcription imported NumPy"
+
+
+def test_progress_uses_utf8_even_with_a_different_stderr_encoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-16le")
+    monkeypatch.setenv("CUTTO_TRANSCRIPTION_PROGRESS", "1")
+
+    result = subprocess.run(  # noqa: S603 - installed CLI with a fixed command
+        (
+            _entrypoint(),
+            "transcribe",
+            "--input",
+            tmp_path / "missing.flac",
+            "--output",
+            tmp_path / "output.json",
+        ),
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert not result.stdout
+    first_line, newline, _ = result.stderr.partition(b"\n")
+    assert newline == b"\n"
+    assert json.loads(first_line.decode("utf-8")) == {"phase": "preparing"}
+
+
 def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     source = tmp_path / "запись пробел.flac"
     output = tmp_path / "расшифровка.json"

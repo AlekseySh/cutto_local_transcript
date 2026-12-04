@@ -4,7 +4,7 @@ import json
 import math
 import unicodedata
 from itertools import pairwise
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 import numpy as np
 
@@ -19,6 +19,7 @@ from cutto_local_transcript.recognize import recognize
 from cutto_local_transcript.vad import SileroVAD
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -34,7 +35,21 @@ class _AlignmentMetadata(TypedDict):
     dictionary: dict[str, int]
 
 
-def transcribe(path: Path, *, threads: int) -> Transcript:
+class _ProgressPhase(TypedDict):
+    phase: Literal["preparing", "finalizing"]
+
+
+class _RecognitionProgress(TypedDict):
+    phase: Literal["transcribing"]
+    processed_seconds: float
+    total_seconds: float
+
+
+type ProgressEvent = _ProgressPhase | _RecognitionProgress
+type Progress = Callable[[ProgressEvent], None]
+
+
+def transcribe(path: Path, *, threads: int, progress: Progress | None = None) -> Transcript:
     models = model_root().resolve()
     verify_model_bundle(models)
     verify_silero()
@@ -42,10 +57,34 @@ def transcribe(path: Path, *, threads: int) -> Transcript:
     with decoded_audio(path) as audio:
         chunks = audio.speech_chunks(SileroVAD())
         if not chunks:
+            if progress is not None:
+                progress({"phase": "finalizing"})
             return {"provider": provider, "language": "und", "words": []}
+
+        total_seconds = audio.samples / LocalSpeech.SAMPLE_RATE
+
+        def report_position(samples: int) -> None:
+            if progress is not None:
+                progress(
+                    {
+                        "phase": "transcribing",
+                        "processed_seconds": samples / LocalSpeech.SAMPLE_RATE,
+                        "total_seconds": total_seconds,
+                    }
+                )
+
         segments, language = recognize(
-            audio, chunks, models / LocalSpeechFiles.WHISPER_DIRECTORY, threads
+            audio,
+            chunks,
+            models / LocalSpeechFiles.WHISPER_DIRECTORY,
+            threads,
+            report_position=report_position,
         )
+        if chunks[-1].end < audio.samples:
+            report_position(audio.samples)
+        if progress is not None:
+            progress({"phase": "finalizing"})
+
         words = _align(
             audio,
             segments,

@@ -29,8 +29,33 @@ separate arguments and absolute paths, which may contain spaces or Unicode.
 
 Commands exit zero on success and nonzero on failure. Send diagnostics to stderr
 and keep secrets out of diagnostics and JSON. CUTTO reads stdout only for `info`.
-CUTTO allows 10 seconds for `info`, 2 minutes for excerpt transcription and 1 hour
-for full transcription.
+CUTTO allows 10 seconds for `info` and 2 minutes for excerpt transcription.
+
+## Optional progress for full transcription
+
+CUTTO requests progress protocol v1 by setting `CUTTO_TRANSCRIPTION_PROGRESS=1` for full-file
+`transcribe` calls. A supporting module flushes UTF-8 JSON Lines to stderr, one object per line
+(up to 4096 bytes before LF). Use exactly the fields below. Keep diagnostics separate from event lines.
+
+```json
+{"phase":"preparing"}
+{"phase":"transcribing","processed_seconds":0,"total_seconds":2700}
+{"phase":"transcribing","processed_seconds":900,"total_seconds":2700}
+{"phase":"transcribing","processed_seconds":2700,"total_seconds":2700}
+{"phase":"finalizing"}
+```
+
+Emit phases in order. Report recognition on the supplied file's clock, including skipped silence.
+Use finite numbers, a fixed positive file duration and a nondecreasing position from zero to that duration.
+CUTTO accepts up to 1 ms of duration rounding. Keep the reported total identical across all updates.
+Advance only through audio already handled or skipped. With no speech, preparation may go straight to
+finalization. File position measures coverage. It does not predict the cost of the remaining audio.
+Finalization covers any remaining work, including alignment and speaker assignment. Only a successful
+exit and validated transcript establish completion. Progress does not affect cache identity.
+
+Without events the full-file limit is one hour. Once progress starts, CUTTO allows 15 minutes in preparation,
+10 minutes between recognition advances and one hour in finalization. Logs, repeated positions, regressions
+and malformed events do not reset these limits. A progressing transcription may exceed one hour overall.
 
 ## Provider identity
 

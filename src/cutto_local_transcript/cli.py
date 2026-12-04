@@ -2,17 +2,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from cutto_local_transcript.doctor import run_doctor
 from cutto_local_transcript.identity import provider_info
 from cutto_local_transcript.runtime import configure_compute
 
+if TYPE_CHECKING:
+    from cutto_local_transcript.transcriber import Progress, ProgressEvent
 
-def _transcribe_file(input_path: Path, output_path: Path) -> None:
+
+def _emit_progress(event: ProgressEvent) -> None:
+    _ = sys.stderr.buffer.write(f"{json.dumps(event)}\n".encode())
+    _ = sys.stderr.buffer.flush()
+
+
+def _transcribe_file(input_path: Path, output_path: Path, progress: Progress | None) -> None:
     source = input_path.resolve(strict=True)
     output = output_path.absolute()
     match source == output.resolve():
@@ -31,7 +40,7 @@ def _transcribe_file(input_path: Path, output_path: Path) -> None:
             mode="w", encoding="utf-8", newline="\n", dir=output.parent, delete=False
         ) as stream:
             temporary = Path(stream.name)
-            transcript = transcribe(source, threads=threads)
+            transcript = transcribe(source, threads=threads, progress=progress)
             json.dump(transcript, stream, ensure_ascii=False, allow_nan=False)
             _ = stream.write("\n")
         _ = temporary.replace(output)
@@ -41,8 +50,11 @@ def _transcribe_file(input_path: Path, output_path: Path) -> None:
 
 
 def _run_transcribe(input_path: Path, output_path: Path) -> int:
+    progress = _emit_progress if os.environ.get("CUTTO_TRANSCRIPTION_PROGRESS") == "1" else None
     try:
-        _transcribe_file(input_path, output_path)
+        if progress is not None:
+            progress({"phase": "preparing"})
+        _transcribe_file(input_path, output_path, progress)
     except Exception as error:  # noqa: BLE001 - CLI boundary for native and external tool failures
         _ = sys.stderr.write(f"cutto-transcribe transcribe: {error}\n")
         return 1
