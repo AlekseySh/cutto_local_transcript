@@ -86,38 +86,6 @@ To switch back, finish active work, stop CUTTO MCP and replace the same file
 with `{"provider": "elevenlabs"}`. Restart MCP and reconnect. CUTTO keeps
 compatible transcripts for both providers.
 
-### Tested combination
-
-On December 4, 2026, module 0.1.0 (CLI v1) and CUTTO development snapshot
-`4a203f7d` were checked on macOS with isolated configuration and caches. On a
-303.424 s recording, the default ElevenLabs selection reused a cached transcript
-with 456 words. The external module generated 411 words in 104 s and attributed
-409 to two speaker labels. An excerpt also passed validation. After switching
-providers and making the external executable unavailable at its saved path,
-both caches could be reused without a credential request. The check left the
-live project untouched.
-
-On the same date, CUTTO snapshot `4a203f7d` was checked on macOS again with
-module 0.1.1 (algorithm 2, revision `b549fca`). The isolated configuration
-used the output of `cutto-config`. The external provider passed validation on
-a Russian excerpt from 12 to 32 s and transcribed the full 303.424 s recording
-in 98.7 s. It produced 411 words, attributed 409 to two speakers and marked
-four word ends `end_doubtful`. The default ElevenLabs Scribe v2 selection
-reused its 456-word transcript byte for byte. The external cache also worked
-with a deliberately invalid executable path. The credential loader received
-zero requests. The user's provider configuration and Resolve session were
-unchanged.
-
-A third macOS check on December 4 used module 0.1.2 (algorithm 3) with CUTTO
-snapshot `4a203f7d`. The isolated configuration used the printed
-`cutto-config` selection. The external provider passed validation on a
-20 s Russian excerpt and transcribed the full 303.424 s recording in 95.6 s.
-It produced 411 words, attributed 409 to two speakers and flagged four word
-ends with `end_doubtful`. Switching back to ElevenLabs reused the identical
-456-word transcript. Switching to the external provider again reused its
-cache with the executable unavailable. The credential loader received zero
-requests. Windows and packaged release acceptance remain pending.
-
 ## Smoke test and private benchmarks
 
 Use a mono 16 kHz FLAC with clear Russian or English speech and supply its
@@ -146,8 +114,9 @@ done
 ```
 
 See [Score a transcript](docs/transcription/scoring.md) for the reference
-format and [transcription measurements](docs/research/transcription-benchmarks.md)
-for accuracy and speed comparisons.
+format and metrics. For reproducible comparisons, record the model revision,
+CPU, thread count, input duration, VAD chunk count and total speech duration.
+Specify which stages you include in elapsed time and peak memory measurements.
 
 See [Development](DEVELOPMENT.md) for checks and benchmark data handling, and
 [Native alignment](tools/native_alignment.md) for provenance and rebuild steps.

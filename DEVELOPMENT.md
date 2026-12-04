@@ -20,9 +20,7 @@ reference changes.
 
 ## Data handling
 
-Keep model files and private benchmark inputs and outputs outside version control.
-Use `.local/` for working data, including internal Russian-language benchmarks.
-Keep media paths, raw transcripts and private run details out of public reports.
-Use synthetic or explicitly shareable material for tracked fixtures and published
-benchmarks. Describe the hardware, model revision, settings and measurement method
-when reporting shareable results.
+Keep external models, credentials, recordings, annotations and transcripts out
+of Git. Use `.local/` for working data and synthetic examples for tracked tests.
+Store reports and measurements only in the main private CUTTO repository.
+Identify the exact module version and tested commit for each run.
