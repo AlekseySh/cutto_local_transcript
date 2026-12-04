@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
     from onnxruntime import InferenceSession
 
-    from cutto_local_transcript.audio import AudioSource, SpeechChunk
+    from cutto_local_transcript.audio import AudioChunk, AudioSource
 
 
 class _Suppression(TypedDict):
@@ -30,18 +30,25 @@ class _Suppression(TypedDict):
 
 @dataclass(frozen=True)
 class Segment:
-    chunk: SpeechChunk
+    chunk: AudioChunk
     text: str
 
 
 def recognize(
     audio: AudioSource,
-    chunks: tuple[SpeechChunk, ...],
+    chunks: tuple[AudioChunk, ...],
     directory: Path,
     threads: int,
     *,
-    report_position: Callable[[int], None] | None = None,
+    report_position: Callable[[int], None],
 ) -> tuple[tuple[Segment, ...], str]:
+    zero = {chunk for chunk in chunks if not np.any(audio.read(chunk.start, chunk.end))}
+    samples = _language_samples(tuple(chunk for chunk in chunks if chunk not in zero))
+    if not samples:
+        report_position(0)
+        report_position(audio.samples)
+        return (), "und"
+
     tokenizer = Tokenizer.from_file(str(directory / LocalSpeechFiles.TOKENIZER))
     extractor = WhisperFeatureExtractor.from_pretrained(str(directory), local_files_only=True)
     model = load_session(directory / LocalSpeechFiles.MODEL, threads=threads)
@@ -49,21 +56,21 @@ def recognize(
         "_Suppression", json.loads((directory / LocalSpeechFiles.SUPPRESSION).read_bytes())
     )
     vocabulary = tokenizer.get_vocab()
-    sampled: dict[SpeechChunk, NDArray[np.float32]] = {}
+    sampled: dict[AudioChunk, NDArray[np.float32]] = {}
 
-    def features_for(chunk: SpeechChunk) -> NDArray[np.float32]:
+    def features_for(chunk: AudioChunk) -> NDArray[np.float32]:
         return extractor(
             audio.read(chunk.start, chunk.end),
             sampling_rate=LocalSpeech.SAMPLE_RATE,
             return_tensors="np",
         ).input_features
 
-    def detect(chunk: SpeechChunk) -> str:
+    def detect(chunk: AudioChunk) -> str:
         features = features_for(chunk)
         sampled[chunk] = features
         return _detect_language(model, tokenizer, features)
 
-    language = _select_language(detect(chunk) for chunk in _language_samples(chunks))
+    language = _select_language(detect(chunk) for chunk in samples)
     prompt = [
         vocabulary[token]
         for token in (
@@ -79,8 +86,7 @@ def recognize(
     prefix_mask = np.ones((1, tokenizer.get_vocab_size()), dtype=np.int32)
     prefix_mask[:, suppression["suppress_blank"]] = 0
     segments: list[Segment] = []
-    if report_position is not None:
-        report_position(0)
+    report_position(0)
     for chunk in chunks:
         features = sampled.pop(chunk, None)
         if features is None:
@@ -94,27 +100,32 @@ def recognize(
             length=LocalSpeech.MAX_TOKENS,
             beams=LocalSpeech.BEAMS,
         )
-        generated = sequence[len(prompt) :]
-        match end_token in generated:
-            case True:
-                stop = generated.index(end_token)
-            case False if len(sequence) >= LocalSpeech.MAX_TOKENS:
-                first = chunk.start / LocalSpeech.SAMPLE_RATE
-                last = chunk.end / LocalSpeech.SAMPLE_RATE
-                message = (
-                    f"Local speech recognition reached the {LocalSpeech.MAX_TOKENS}-token limit "
-                    f"without an end token in the segment from {first:.2f} to {last:.2f} s."
-                )
-                raise ValueError(message)
-            case False:
-                stop = len(generated)
-        text = tokenizer.decode(
-            [token for token in generated[:stop] if token < end_token], skip_special_tokens=True
-        )
+        text = "" if chunk in zero else _decode(tokenizer, sequence, len(prompt), end_token, chunk)
         segments.append(Segment(chunk, " ".join(text.split())))
-        if report_position is not None:
-            report_position(chunk.end)
+        report_position(chunk.end)
     return tuple(segments), language
+
+
+def _decode(
+    tokenizer: Tokenizer, sequence: list[int], prompt_size: int, end_token: int, chunk: AudioChunk
+) -> str:
+    generated = sequence[prompt_size:]
+    match end_token in generated:
+        case True:
+            stop = generated.index(end_token)
+        case False if len(sequence) >= LocalSpeech.MAX_TOKENS:
+            first = chunk.start / LocalSpeech.SAMPLE_RATE
+            last = chunk.end / LocalSpeech.SAMPLE_RATE
+            message = (
+                f"Local speech recognition reached the {LocalSpeech.MAX_TOKENS}-token limit "
+                f"without an end token in the segment from {first:.2f} to {last:.2f} s."
+            )
+            raise ValueError(message)
+        case False:
+            stop = len(generated)
+    return tokenizer.decode(
+        [token for token in generated[:stop] if token < end_token], skip_special_tokens=True
+    )
 
 
 def _generate(  # noqa: PLR0913 - Whisper beam-search inputs
@@ -143,9 +154,7 @@ def _generate(  # noqa: PLR0913 - Whisper beam-search inputs
     return [int(token) for token in output.reshape(-1)]
 
 
-def _language_samples(chunks: tuple[SpeechChunk, ...]) -> tuple[SpeechChunk, ...]:
-    minimum = LocalSpeech.LANGUAGE_MIN_SPEECH_SECONDS * LocalSpeech.SAMPLE_RATE
-    candidates = tuple(chunk for chunk in chunks if chunk.speech_samples >= minimum) or chunks
+def _language_samples(candidates: tuple[AudioChunk, ...]) -> tuple[AudioChunk, ...]:
     if len(candidates) >= LocalSpeech.LANGUAGE_SAMPLE_LIMIT:
         return candidates[len(candidates) // 2], candidates[-1], candidates[0]
     return candidates

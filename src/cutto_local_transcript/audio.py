@@ -15,7 +15,7 @@ from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.runtime import resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Generator
     from typing import IO
 
     from numpy.typing import NDArray
@@ -32,20 +32,9 @@ class _AudioProbe(TypedDict):
 
 
 @dataclass(frozen=True)
-class SpeechChunk:
-    regions: tuple[tuple[int, int], ...]
-
-    @property
-    def start(self) -> int:
-        return self.regions[0][0]
-
-    @property
-    def end(self) -> int:
-        return self.regions[-1][1]
-
-    @property
-    def speech_samples(self) -> int:
-        return sum(end - start for start, end in self.regions)
+class AudioChunk:
+    start: int
+    end: int
 
 
 class AudioSource:
@@ -61,61 +50,24 @@ class AudioSource:
         _ = self.__stream.seek(start * LocalSpeech.PCM_BYTES)
         return np.frombuffer(self.__stream.read((end - start) * LocalSpeech.PCM_BYTES), dtype="<f4")
 
-    def _speech_regions(
-        self, vad: Callable[[NDArray[np.float32]], np.float32]
-    ) -> list[tuple[int, int]]:
+    def chunks(self) -> tuple[AudioChunk, ...]:
         settings = LocalSpeech()
-        regions: list[tuple[int, int]] = []
-        _ = self.__stream.seek(0)
-        for start in range(0, self.samples, settings.VAD_BLOCK):
-            block = np.frombuffer(
-                self.__stream.read(settings.VAD_BLOCK * settings.PCM_BYTES), dtype="<f4"
-            )
-            padded = np.pad(block, (0, settings.VAD_BLOCK - len(block)))
-            if float(vad(padded)) < settings.VAD_THRESHOLD:
-                continue
-            first = max(0, start - settings.VAD_PADDING)
-            last = min(self.samples, start + settings.VAD_BLOCK + settings.VAD_PADDING)
-            if regions and first <= regions[-1][1] + settings.VAD_MERGE:
-                regions[-1] = (regions[-1][0], last)
-            else:
-                regions.append((first, last))
-        return regions
-
-    def speech_chunks(
-        self, vad: Callable[[NDArray[np.float32]], np.float32]
-    ) -> tuple[SpeechChunk, ...]:
-        settings = LocalSpeech()
-        chunks: list[SpeechChunk] = []
-        for region_start, last in self._speech_regions(vad):
-            first = region_start
-            while last - first > settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE:
-                low = first + settings.CHUNK_MIN_SECONDS * settings.SAMPLE_RATE
-                high = min(
-                    first + settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE,
-                    last - settings.CHUNK_MIN_TAIL_SECONDS * settings.SAMPLE_RATE,
-                )
-                audio = self.read(low, high)
-                energies = [
-                    np.mean(audio[index : index + settings.ENERGY_SAMPLES] ** 2)
-                    for index in range(
-                        0, len(audio) - settings.ENERGY_SAMPLES + 1, settings.ENERGY_SAMPLES
-                    )
-                ]
-                cut = (
-                    low
-                    + int(np.argmin(energies)) * settings.ENERGY_SAMPLES
-                    + settings.ENERGY_SAMPLES // 2
-                )
-                chunks.append(SpeechChunk(((first, cut),)))
-                first = cut
-            if (
-                chunks
-                and last - chunks[-1].start <= settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE
-            ):
-                chunks[-1] = SpeechChunk((*chunks[-1].regions, (first, last)))
-            else:
-                chunks.append(SpeechChunk(((first, last),)))
+        maximum = settings.CHUNK_MAX_SECONDS * settings.SAMPLE_RATE
+        minimum = settings.CHUNK_MIN_SECONDS * settings.SAMPLE_RATE
+        tail = settings.CHUNK_MIN_TAIL_SECONDS * settings.SAMPLE_RATE
+        window = settings.ENERGY_SAMPLES
+        chunks: list[AudioChunk] = []
+        start = 0
+        while self.samples - start > maximum:
+            low = start + minimum
+            high = min(start + maximum, self.samples - tail)
+            frames = self.read(low, low + (high - low) // window * window).reshape(-1, window)
+            energies = np.mean(frames**2, axis=1)
+            cut = low + int(np.argmin(energies)) * window + window // 2
+            chunks.append(AudioChunk(start, cut))
+            start = cut
+        if start < self.samples:
+            chunks.append(AudioChunk(start, self.samples))
         return tuple(chunks)
 
 

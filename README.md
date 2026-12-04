@@ -16,7 +16,7 @@ Set `CUTTO_LOCAL_MODELS` to the directory containing `whisper`, `alignment`
 and `diarization` if the bundle lives elsewhere. The
 [bundle manifest](src/cutto_local_transcript/data/local-speech-manifest.json)
 lists the pinned revision and expected files. The CLI uses local files only.
-The wheel includes the Silero VAD model and CPython 3.13 alignment binaries
+The wheel includes CPython 3.13 alignment binaries
 for macOS ARM64 and Windows x64. The local build tags the wheel as
 `py3-none-any`, although it runs only on those two targets. Platform-specific
 wheel tags are deferred to distribution.
@@ -31,26 +31,31 @@ uv run --locked cutto-transcribe transcribe --input audio.flac --output transcri
 ```
 
 `info` writes one provider JSON object to stdout without opening model weights.
-`doctor` verifies the installed runtime, FFmpeg tools, packaged VAD model and
-alignment helper, and the model bundle's file sizes and SHA-256 hashes. It writes
+`doctor` verifies the installed runtime, FFmpeg tools, packaged alignment
+helper, and the model bundle's file sizes and SHA-256 hashes. It writes
 diagnostics to stderr and exits nonzero on failure. Hashing the complete model
 bundle can take several seconds.
 
 `transcribe` takes mono 16 kHz FLAC. It verifies the local model bundle before
-loading it, runs Silero voice activity detection, Whisper large-v3-turbo
-recognition with beam size five, Wav2Vec2 word alignment and Nemotron speaker
-diarization. Whisper uses up to three speech chunks to detect one primary
-language per file. Use separate inputs for recordings that switch languages.
-Audio without detected speech yields an empty transcript with language `und`.
+loading it. Whisper large-v3-turbo processes the entire file with beam size
+five in contiguous windows of up to 28 seconds. A low-energy boundary near
+the end of a window helps avoid splitting words. Each sample belongs to exactly
+one window, including pauses and quiet audio. Whisper uses up to three windows
+containing nonzero samples to detect one primary language per file. In mixed
+files Whisper also processes all-zero windows. Their generated tokens are
+discarded because digital silence cannot contain words. Even one nonzero
+sample keeps the window eligible for transcription. Wav2Vec2
+aligns words and Nemotron assigns speaker labels.
+
+Use separate inputs for recordings that switch languages. All-zero PCM and
+results without recognized words yield an empty transcript with language `und`.
 An unsupported or unclear primary language, reaching the recognition token
 limit before an end token, or failed word alignment causes a nonzero exit.
 Alignment fails when relative acoustic logits are identical across all
 frames or when every lexical word has a native alignment score of zero.
 
-Timestamps refer to the supplied file. A word that starts in one padded Silero
-speech region and spans the entire gap to the next region gets `end_doubtful`.
-The transcriber preserves the aligned interval across the gap. The transcript
-is written as UTF-8 JSON after successful processing. The engine allows up to 80%
+Timestamps refer to the supplied file and preserve aligned word intervals.
+The transcript is written as UTF-8 JSON after successful processing. The engine allows up to 80%
 of the logical CPUs available to each process, rounded down with a minimum of one.
 
 Convert other audio formats to the required input with FFmpeg.
@@ -78,8 +83,8 @@ inherits it. Run `cutto-config` again after moving the executable
 or changing the provider identity. The command only prints JSON. See the
 [provider selection contract](docs/transcription/README.md#provider-identity).
 
-CUTTO gives the transcriber up to one hour for a full transcription and 120
-seconds for an excerpt. The standalone CLI has no processing time limit and can
+CUTTO requests [progress events](docs/transcription/README.md#optional-progress-for-full-transcription)
+for full files and allows 120 seconds for an excerpt. The standalone CLI has no processing time limit and can
 run longer recordings outside CUTTO.
 
 To switch back, finish active work, stop CUTTO MCP and replace the same file
@@ -115,7 +120,7 @@ done
 
 See [Score a transcript](docs/transcription/scoring.md) for the reference
 format and metrics. For reproducible comparisons, record the model revision,
-CPU, thread count, input duration, VAD chunk count and total speech duration.
+CPU, thread count, input duration and recognition window count.
 Specify which stages you include in elapsed time and peak memory measurements.
 
 See [Development](DEVELOPMENT.md) for checks and benchmark data handling, and

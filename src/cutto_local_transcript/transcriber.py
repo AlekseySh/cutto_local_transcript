@@ -3,12 +3,11 @@ from __future__ import annotations
 import json
 import math
 import unicodedata
-from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 import numpy as np
 
-from cutto_local_transcript.assets import model_root, verify_model_bundle, verify_silero
+from cutto_local_transcript.assets import model_root, verify_model_bundle
 from cutto_local_transcript.audio import decoded_audio
 from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.diarization import diarize
@@ -16,7 +15,6 @@ from cutto_local_transcript.identity import provider_info
 from cutto_local_transcript.native import load_native_alignment
 from cutto_local_transcript.onnx import load_session
 from cutto_local_transcript.recognize import recognize
-from cutto_local_transcript.vad import SileroVAD
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -24,7 +22,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    from cutto_local_transcript.audio import AudioSource, SpeechChunk
+    from cutto_local_transcript.audio import AudioSource
     from cutto_local_transcript.diarization import SpeakerTurn
     from cutto_local_transcript.native import AlignedWord
     from cutto_local_transcript.recognize import Segment
@@ -52,10 +50,9 @@ type Progress = Callable[[ProgressEvent], None]
 def transcribe(path: Path, *, threads: int, progress: Progress | None = None) -> Transcript:
     models = model_root().resolve()
     verify_model_bundle(models)
-    verify_silero()
     provider = provider_info()
     with decoded_audio(path) as audio:
-        chunks = audio.speech_chunks(SileroVAD())
+        chunks = audio.chunks()
         if not chunks:
             if progress is not None:
                 progress({"phase": "finalizing"})
@@ -80,11 +77,11 @@ def transcribe(path: Path, *, threads: int, progress: Progress | None = None) ->
             threads,
             report_position=report_position,
         )
-        if chunks[-1].end < audio.samples:
-            report_position(audio.samples)
         if progress is not None:
             progress({"phase": "finalizing"})
 
+        if not segments:
+            return {"provider": provider, "language": "und", "words": []}
         words = _align(
             audio,
             segments,
@@ -141,10 +138,7 @@ def _segment_words(segment: Segment, aligned: tuple[AlignedWord, ...]) -> list[W
             ):
                 start = max(first, start)
                 end = min(last, end)
-                word: Word = {"text": text, "start_sec": start, "end_sec": end}
-                if _crosses_speech_gap(segment.chunk, start, end):
-                    word["end_doubtful"] = True
-                words.append(word)
+                words.append({"text": text, "start_sec": start, "end_sec": end})
             case _ if not any(character.isalnum() for character in text):
                 continue
             case _:
@@ -159,14 +153,6 @@ def _segment_words(segment: Segment, aligned: tuple[AlignedWord, ...]) -> list[W
             raise ValueError(message)
         case _:
             return words
-
-
-def _crosses_speech_gap(chunk: SpeechChunk, start: float, end: float) -> bool:
-    rate = LocalSpeech.SAMPLE_RATE
-    return any(
-        region_start / rate <= start < region_end / rate < next_start / rate <= end
-        for (region_start, region_end), (next_start, _) in pairwise(chunk.regions)
-    )
 
 
 def _attach_punctuation(words: list[Word]) -> list[Word]:

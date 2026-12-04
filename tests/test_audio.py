@@ -1,32 +1,33 @@
 from io import BytesIO
-from typing import cast
+from itertools import pairwise
 
 import numpy as np
-from numpy.typing import NDArray
+import pytest
 
-from cutto_local_transcript.audio import AudioSource, SpeechChunk
+from cutto_local_transcript.audio import AudioChunk, AudioSource
 from cutto_local_transcript.const import LocalSpeech
 
 
-def test_vad_padding_stays_inside_partial_last_pcm_block() -> None:
-    block_size = LocalSpeech.VAD_BLOCK
-    speech_start = 11 * block_size
-    tail = 100
-    pcm = np.zeros(speech_start + tail, dtype="<f4")
-    pcm[speech_start:] = 1
+@pytest.mark.parametrize("samples", [0, 1, 28 * 16000, 28 * 16000 + 1, 132 * 16000 + 7])
+def test_windows_cover_every_sample_exactly_once(samples: int) -> None:
+    rate = LocalSpeech.SAMPLE_RATE
+    pcm = np.zeros(samples, dtype="<f4")
+    pcm[::rate] = 1e-8
     audio = AudioSource(BytesIO(pcm.tobytes()))
+    chunks = audio.chunks()
+    if not samples:
+        assert chunks == ()
+        return
+    assert chunks[0].start == 0
+    assert chunks[-1].end == samples
+    assert all(left.end == right.start for left, right in pairwise(chunks))
+    assert all(0 < chunk.end - chunk.start <= 28 * rate for chunk in chunks)
+    if len(chunks) > 1:
+        assert chunks[-1].end - chunks[-1].start >= LocalSpeech.CHUNK_MIN_TAIL_SECONDS * rate
+    assert np.array_equal(np.concatenate([audio.read(c.start, c.end) for c in chunks]), pcm)
 
-    def vad(block: NDArray[np.float32]) -> np.float32:
-        assert block.size == block_size
-        return cast("np.float32", block[0])
 
-    assert np.array_equal(audio.read(speech_start - 1, speech_start + 1), [0, 1])
-    assert audio.speech_chunks(vad) == (
-        SpeechChunk(((speech_start - LocalSpeech.VAD_PADDING, pcm.size),)),
-    )
-
-
-def test_long_speech_splits_at_quiet_window_without_losing_samples() -> None:
+def test_long_audio_splits_at_quiet_window_without_losing_samples() -> None:
     rate = LocalSpeech.SAMPLE_RATE
     window = LocalSpeech.ENERGY_SAMPLES
     quiet_start = 25 * rate
@@ -35,25 +36,4 @@ def test_long_speech_splits_at_quiet_window_without_losing_samples() -> None:
     audio = AudioSource(BytesIO(pcm.tobytes()))
 
     cut = quiet_start + window // 2
-    assert audio.speech_chunks(lambda _: np.float32(1)) == (
-        SpeechChunk(((0, cut),)),
-        SpeechChunk(((cut, pcm.size),)),
-    )
-
-
-def test_whisper_context_retains_padded_speech_regions_separated_by_silence() -> None:
-    block = LocalSpeech.VAD_BLOCK
-    padding = LocalSpeech.VAD_PADDING
-    pcm = np.zeros(120 * block, dtype="<f4")
-    pcm[20 * block : 40 * block] = 1
-    pcm[80 * block : 100 * block] = 1
-    audio = AudioSource(BytesIO(pcm.tobytes()))
-
-    assert audio.speech_chunks(lambda samples: cast("np.float32", samples[0])) == (
-        SpeechChunk(
-            (
-                (20 * block - padding, 40 * block + padding),
-                (80 * block - padding, 100 * block + padding),
-            )
-        ),
-    )
+    assert audio.chunks() == (AudioChunk(0, cut), AudioChunk(cut, pcm.size))

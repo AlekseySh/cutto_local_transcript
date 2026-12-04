@@ -56,8 +56,6 @@ def test_shipped_assets_match_pinned_hashes_and_include_notices() -> None:
             "LICENSE",
         } <= set(archive.getnames())
     assert (assets.NATIVE_DATA / "notices" / "LGPL-2.1.txt").is_file()
-    assets.verify_silero()
-    assert assets.silero_path().with_name("LICENSE").is_file()
 
 
 @pytest.mark.skipif(

@@ -3,13 +3,13 @@ import json
 from importlib.metadata import version
 from typing import Literal, TypedDict
 
-from cutto_local_transcript.assets import SILERO_SHA256, model_manifest, native_manifest
+from cutto_local_transcript.assets import model_manifest, native_manifest
 
 DISTRIBUTION = "cutto-local-transcript"
 MODULE_ID = "com.cutto.local-transcript"
 MODEL_ID = "whisper-large-v3-turbo-fp32-beam5-nemotron"
 # Bump when effective transcription settings or algorithms change.
-ALGORITHM_VERSION = 3
+ALGORITHM_VERSION = 4
 
 
 class ProviderInfo(TypedDict):
@@ -31,7 +31,6 @@ def provider_info() -> ProviderInfo:
         "weights": {item["path"]: item["sha256"] for item in model["files"]},
         "native_source": native["source_archive_sha256"],
         "native_binaries": {target: data["sha256"] for target, data in native["targets"].items()},
-        "silero": SILERO_SHA256,
     }
     cache_identity = hashlib.sha256(json.dumps(compatibility, sort_keys=True).encode()).hexdigest()
     return {

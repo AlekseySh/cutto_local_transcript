@@ -6,7 +6,7 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Protocol, cast
 
-from cutto_local_transcript.assets import verify_model_bundle, verify_silero
+from cutto_local_transcript.assets import verify_model_bundle
 from cutto_local_transcript.runtime import configure_compute, resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
@@ -62,7 +62,6 @@ def run_doctor() -> int:
         ("Python runtime", _check_python_runtime),
         ("ffmpeg", _check_ffmpeg),
         ("ffprobe", _check_ffprobe),
-        ("Silero VAD", verify_silero),
         ("native word alignment", _check_native),
         ("model bundle", verify_model_bundle),
     )

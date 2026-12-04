@@ -12,14 +12,9 @@ class LocalSpeech:
     MAX_TOKENS: int = 448
     LANGUAGE_TOKENS: int = 8
     LANGUAGE_SAMPLE_LIMIT: int = 3
-    LANGUAGE_MIN_SPEECH_SECONDS: int = 3
-    VAD_BLOCK: int = 512
-    VAD_PADDING: int = 4800
-    VAD_MERGE: int = 8000
-    VAD_THRESHOLD: float = 0.5
     CHUNK_MAX_SECONDS: int = 28
     CHUNK_MIN_SECONDS: int = 24
-    CHUNK_MIN_TAIL_SECONDS: int = 1
+    CHUNK_MIN_TAIL_SECONDS: int = 3
     ENERGY_SAMPLES: int = 1600
     ALIGN_MIN_SAMPLES: int = 400
 

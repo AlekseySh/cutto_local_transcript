@@ -13,7 +13,7 @@ import pytest
 
 from cutto_local_transcript import recognize as recognition
 from cutto_local_transcript import transcriber as pipeline
-from cutto_local_transcript.audio import AudioSource, SpeechChunk
+from cutto_local_transcript.audio import AudioChunk, AudioSource
 from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.native import load_native_alignment
 from cutto_local_transcript.recognize import (
@@ -79,10 +79,13 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     if eos:
         generated[1:] = [1] * (len(generated) - 1)
     language = [2, 3, *([0] * (LocalSpeech.LANGUAGE_TOKENS - 2))]
+    # The silent window participates in decoding, but has no language vote.
     sequences = iter(
         (
             np.array([[language]], dtype=np.int32),
             np.array([[prompt + generated]], dtype=np.int32),
+            np.array([[[*prompt, 0, 1]]], dtype=np.int32),
+            np.zeros((1, 1, LocalSpeech.MAX_TOKENS), dtype=np.int32),
         )
     )
 
@@ -93,8 +96,10 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     monkeypatch.setattr(recognition, "load_session", Mock(return_value=model))
 
     rate = LocalSpeech.SAMPLE_RATE
-    audio = AudioSource(BytesIO(np.zeros(rate, dtype=np.float32).tobytes()))
-    chunks = (SpeechChunk(((0, rate),)),)
+    pcm = np.zeros(3 * rate, dtype="<f4")
+    pcm[:rate] = 1e-8
+    audio = AudioSource(BytesIO(pcm.tobytes()))
+    chunks = (AudioChunk(0, rate), AudioChunk(rate, 2 * rate), AudioChunk(2 * rate, 3 * rate))
     report_position = Mock()
     if length == LocalSpeech.MAX_TOKENS and not eos:
         with pytest.raises(ValueError, match="token limit without an end token"):
@@ -105,47 +110,49 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
         assert recognition.recognize(
             audio, chunks, tmp_path, 1, report_position=report_position
         ) == (
-            (Segment(chunks[0], "hello"),),
+            (Segment(chunks[0], "hello"), Segment(chunks[1], ""), Segment(chunks[2], "")),
             "en",
         )
+        assert next(sequences, None) is None
         decode.assert_called_once_with([0], skip_special_tokens=True)
-        assert report_position.call_args_list == [call(0), call(rate)]
+        assert report_position.call_args_list == [
+            call(0),
+            call(rate),
+            call(2 * rate),
+            call(3 * rate),
+        ]
 
 
 @pytest.mark.parametrize(
-    ("regions", "positions"),
+    ("seconds", "positions"),
     [
-        pytest.param(((1, 2), (3, 4)), (0, 2, 4, 5), id="skipped-silence"),
-        pytest.param(((1, 5),), (0, 5), id="speech-through-end"),
-        pytest.param((), (), id="no-speech"),
+        pytest.param(35, (0, 24.05, 35), id="two-windows"),
+        pytest.param(5, (0, 5), id="one-window"),
+        pytest.param(0, (), id="empty"),
     ],
 )
 def test_progress_covers_supplied_file_before_alignment(
-    regions: tuple[tuple[int, int], ...],
-    positions: tuple[int, ...],
+    seconds: int,
+    positions: tuple[float, ...],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rate = LocalSpeech.SAMPLE_RATE
-    audio = AudioSource(BytesIO(np.zeros(5 * rate, dtype=np.float32).tobytes()))
-    chunks = tuple(SpeechChunk(((start * rate, end * rate),)) for start, end in regions)
-    monkeypatch.setattr(AudioSource, "speech_chunks", Mock(return_value=chunks))
+    audio = AudioSource(BytesIO(np.ones(seconds * rate, dtype=np.float32).tobytes()))
     monkeypatch.setattr(pipeline, "decoded_audio", Mock(return_value=nullcontext(audio)))
     monkeypatch.setattr(pipeline, "model_root", Mock(return_value=tmp_path))
     monkeypatch.setattr(pipeline, "verify_model_bundle", Mock())
-    monkeypatch.setattr(pipeline, "verify_silero", Mock())
-    monkeypatch.setattr(pipeline, "SileroVAD", Mock())
 
     events: list[ProgressEvent] = []
     expected: list[ProgressEvent] = [
-        {"phase": "transcribing", "processed_seconds": seconds, "total_seconds": 5}
-        for seconds in positions
+        {"phase": "transcribing", "processed_seconds": position, "total_seconds": seconds}
+        for position in positions
     ]
     expected.append({"phase": "finalizing"})
 
     def recognize(
         _audio: AudioSource,
-        chunks: tuple[SpeechChunk, ...],
+        chunks: tuple[AudioChunk, ...],
         _directory: Path,
         _threads: int,
         *,
@@ -168,19 +175,31 @@ def test_progress_covers_supplied_file_before_alignment(
     transcript = pipeline.transcribe(tmp_path / "input.flac", threads=1, progress=events.append)
 
     assert events == expected
-    assert align.call_count == bool(chunks)
+    assert align.call_count == bool(seconds)
     assert transcript["words"] == []
 
 
-def test_language_samples_favor_spread_out_chunks_with_speech() -> None:
-    rate = LocalSpeech.SAMPLE_RATE
-    intro = SpeechChunk(((0, rate), (10 * rate, 11 * rate)))
-    first = SpeechChunk(((18 * rate, 28 * rate),))
-    middle = SpeechChunk(((30 * rate, 40 * rate),))
-    last = SpeechChunk(((45 * rate, 52 * rate),))
-    tail = SpeechChunk(((65 * rate, 66 * rate),))
+def test_zero_pcm_has_no_language_and_reports_complete_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    audio = AudioSource(BytesIO(np.zeros(60 * LocalSpeech.SAMPLE_RATE, dtype="<f4").tobytes()))
+    monkeypatch.setattr(pipeline, "decoded_audio", Mock(return_value=nullcontext(audio)))
+    monkeypatch.setattr(pipeline, "model_root", Mock(return_value=tmp_path))
+    monkeypatch.setattr(pipeline, "verify_model_bundle", Mock())
+    events: list[ProgressEvent] = []
+    transcript = pipeline.transcribe(tmp_path / "input.flac", threads=1, progress=events.append)
+    assert transcript["language"] == "und"
+    assert transcript["words"] == []
+    assert events == [
+        {"phase": "transcribing", "processed_seconds": 0, "total_seconds": 60},
+        {"phase": "transcribing", "processed_seconds": 60, "total_seconds": 60},
+        {"phase": "finalizing"},
+    ]
 
-    assert _language_samples((intro, first, middle, last, tail)) == (middle, last, first)
+
+def test_language_samples_are_spread_across_candidate_windows() -> None:
+    chunks = tuple(AudioChunk(i, i + 1) for i in range(4))
+    assert _language_samples(chunks) == (chunks[2], chunks[3], chunks[0])
 
 
 @pytest.mark.parametrize(
@@ -213,26 +232,11 @@ def test_language_selection_fails_for_unsupported_or_split_vote(
         _ = _select_language(samples)
 
 
-@pytest.mark.parametrize(
-    ("start", "end", "doubtful"),
-    [
-        (0.75, 2.25, True),
-        (0.75, 2.0, True),
-        (0.75, 1.95, None),
-        (1.25, 2.25, None),
-        (2.75, 4.25, True),
-    ],
-)
-def test_alignment_preserves_native_word_end_and_flags_full_speech_gap(
-    start: float, end: float, *, doubtful: bool | None
-) -> None:
-    rate = LocalSpeech.SAMPLE_RATE
-    segment = Segment(SpeechChunk(((0, rate), (2 * rate, 3 * rate), (4 * rate, 5 * rate))), "word")
-
-    (word,) = _segment_words(segment, ({"word": "word", "start": start, "end": end},))
-
-    assert (word["text"], word["start_sec"], word["end_sec"]) == ("word", start, end)
-    assert word.get("end_doubtful") is doubtful
+def test_alignment_preserves_native_word_end() -> None:
+    segment = Segment(AudioChunk(0, 5 * LocalSpeech.SAMPLE_RATE), "word")
+    assert _segment_words(segment, ({"word": "word", "start": 0.75, "end": 2.25},)) == [
+        {"text": "word", "start_sec": 0.75, "end_sec": 2.25}
+    ]
 
 
 @pytest.mark.skipif(
@@ -249,11 +253,9 @@ def test_native_alignment_can_place_a_character_after_a_gap_despite_blank_frame_
     native = load_native_alignment()
     aligned = native.align("ab", logits, "en", dictionary, 0.0, 1.0)
     rate = LocalSpeech.SAMPLE_RATE
-    segment = Segment(SpeechChunk(((0, 3 * rate // 10), (6 * rate // 10, rate))), "ab")
+    segment = Segment(AudioChunk(0, rate), "ab")
 
-    assert _segment_words(segment, aligned) == [
-        {"text": "ab", "start_sec": 0.15, "end_sec": 0.7, "end_doubtful": True}
-    ]
+    assert _segment_words(segment, aligned) == [{"text": "ab", "start_sec": 0.15, "end_sec": 0.7}]
 
 
 @pytest.mark.parametrize(
@@ -261,6 +263,6 @@ def test_native_alignment_can_place_a_character_after_a_gap_despite_blank_frame_
     [((), "returned no words"), (({"word": "word", "start": 0.5},), "invalid interval")],
 )
 def test_alignment_reports_unaligned_speech(aligned: tuple[AlignedWord, ...], message: str) -> None:
-    segment = Segment(SpeechChunk(((0, LocalSpeech.SAMPLE_RATE),)), "word")
+    segment = Segment(AudioChunk(0, LocalSpeech.SAMPLE_RATE), "word")
     with pytest.raises(ValueError, match=message):
         _ = _segment_words(segment, aligned)

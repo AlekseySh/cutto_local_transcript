@@ -6,7 +6,6 @@ from typing import TypedDict, cast
 
 DATA = Path(__file__).with_name("data")
 NATIVE_DATA = DATA / "native_alignment"
-SILERO_SHA256 = "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
 MODELS_ENV = "CUTTO_LOCAL_MODELS"
 
 
@@ -57,10 +56,6 @@ def model_root() -> Path:
             )
 
 
-def silero_path() -> Path:
-    return DATA / "silero_vad" / "silero_vad.onnx"
-
-
 def verify_sha256(path: Path, expected: str) -> None:
     with path.open("rb") as stream:
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -85,7 +80,3 @@ def verify_model_bundle(root: Path | None = None) -> None:
                     f"Incorrect file size for {path} (expected {item['size_bytes']}, found {size})"
                 )
                 raise ValueError(message)
-
-
-def verify_silero() -> None:
-    verify_sha256(silero_path(), SILERO_SHA256)
