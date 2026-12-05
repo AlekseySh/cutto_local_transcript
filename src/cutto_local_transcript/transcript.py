@@ -11,6 +11,7 @@ class Word(TypedDict):
     start_sec: float
     end_sec: float
     speaker_id: NotRequired[str]
+    end_doubtful: NotRequired[bool]
 
 
 class Transcript(TypedDict):

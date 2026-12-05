@@ -17,6 +17,11 @@ class LocalSpeech:
     CHUNK_MIN_TAIL_SECONDS: int = 3
     ENERGY_SAMPLES: int = 1600
     ALIGN_MIN_SAMPLES: int = 400
+    ALIGN_FRAME_STEP_SAMPLES: int = 320
+    ALIGN_NORMALIZATION_EPSILON: float = 1e-7
+    ALIGN_MINIMAL_EXTRA_FRAMES: int = 1
+    ALIGN_BLANK_TIE_RATIO: float = 0.95
+    ALIGN_MAX_NORMAL_WORD_SECONDS: float = 3.0
 
 
 @dataclass(frozen=True)

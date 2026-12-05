@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import platform
 import sys
 from contextlib import nullcontext
@@ -22,6 +23,7 @@ from cutto_local_transcript.recognize import (
     _select_language,  # pyright: ignore[reportPrivateUsage]
 )
 from cutto_local_transcript.transcriber import (
+    _align,  # pyright: ignore[reportPrivateUsage]
     _segment_words,  # pyright: ignore[reportPrivateUsage]
 )
 
@@ -232,11 +234,163 @@ def test_language_selection_fails_for_unsupported_or_split_vote(
         _ = _select_language(samples)
 
 
-def test_alignment_preserves_native_word_end() -> None:
+@pytest.mark.parametrize("doubtful", [False, True])
+def test_alignment_preserves_native_word_end(*, doubtful: bool) -> None:
     segment = Segment(AudioChunk(0, 5 * LocalSpeech.SAMPLE_RATE), "word")
-    assert _segment_words(segment, ({"word": "word", "start": 0.75, "end": 2.25},)) == [
-        {"text": "word", "start_sec": 0.75, "end_sec": 2.25}
+    candidate: AlignedWord = {"word": "word", "start": 0.75, "end": 2.25, "end_doubtful": doubtful}
+    expected: Word = {"text": "word", "start_sec": 0.75, "end_sec": 2.25}
+    if doubtful:
+        expected["end_doubtful"] = True
+    assert _segment_words(segment, (candidate,)) == [expected]
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+@pytest.mark.parametrize("recover", [True, False], ids=["quiet-word", "unsupported-word"])
+def test_alignment_retries_compact_singleton_without_affecting_other_words(
+    *, recover: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rate = LocalSpeech.SAMPLE_RATE
+    audio = AudioSource(BytesIO(np.linspace(-0.01, 0.01, 2 * rate, dtype="<f4").tobytes()))
+    segments = (Segment(AudioChunk(0, rate), "a"), Segment(AudioChunk(rate, 2 * rate), "a b"))
+    _ = (tmp_path / LocalSpeechFiles.ALIGNMENT_METADATA).write_text(
+        json.dumps({"dictionary": {"[pad]": 0, "|": 1, "a": 2, "b": 3}}), encoding="utf-8"
+    )
+    unsupported = np.full((20, 4), -100, dtype=np.float32)
+    unsupported[:, 0] = 50
+    unsupported[13, 3] = 60
+    supported = unsupported.copy()
+    supported[4, 2] = 60
+    run = Mock(
+        side_effect=[
+            [unsupported[None]],
+            [(supported if recover else unsupported)[None]],
+            [supported[None]],
+        ]
+    )
+    acoustic = SimpleNamespace(run=run)
+    monkeypatch.setattr(pipeline, "load_session", Mock(return_value=acoustic))
+
+    result = _align(audio, segments, "en", tmp_path, 1)
+
+    assert run.call_count == len(segments) + 1
+    assert result[-2:] == [
+        {"text": "a", "start_sec": 1.2, "end_sec": 1.25},
+        {"text": "b", "start_sec": 1.65, "end_sec": 1.7},
     ]
+    assert result[:-2] == ([{"text": "a", "start_sec": 0.2, "end_sec": 0.25}] if recover else [])
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+@pytest.mark.parametrize(
+    ("separator_frame", "evidence", "expected"),
+    [
+        pytest.param(89, ("c", "unrelated"), ((), 2), id="stretched-with-unrelated-winner"),
+        pytest.param(89, ("a", "blank"), (("a", "b"), 2), id="stretched-corroborated"),
+        pytest.param(89, ("ac", "constant"), ((), 2), id="retry-produces-unsupported-stretch"),
+        pytest.param(9, ("ac", "unrelated"), (("a", "b"), 2), id="ordinary-uses-normalized-timing"),
+        pytest.param(9, ("c", "unrelated"), ((), 2), id="ordinary-with-only-unrelated-winners"),
+        pytest.param(9, ("", "blank"), ((), 2), id="ordinary-without-lexical-evidence"),
+    ],
+)
+def test_alignment_confirms_stretched_hypothesis_when_raw_ctc_has_no_lexical_frames(
+    separator_frame: int,
+    evidence: tuple[str, str],
+    expected: tuple[tuple[str, ...], int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    supported_label, original_state = evidence
+    rate = LocalSpeech.SAMPLE_RATE
+    audio = AudioSource(BytesIO(np.linspace(-0.01, 0.01, 10 * rate, dtype="<f4").tobytes()))
+    segments = (Segment(AudioChunk(0, audio.samples), "a b"),)
+    dictionary = {"[pad]": 0, "|": 1, "a": 2, "b": 3, "c": 4}
+    _ = (tmp_path / LocalSpeechFiles.ALIGNMENT_METADATA).write_text(
+        json.dumps({"dictionary": dictionary}), encoding="utf-8"
+    )
+    original = np.full((100, len(dictionary)), -100, dtype=np.float32)
+    original[:, 0] = 50
+    original[1, 2] = original[separator_frame, 1] = original[separator_frame + 1, 3] = 45
+    normalized = original.copy()
+    if supported_label == "a":
+        normalized[1, 2] = normalized[separator_frame, 1] = normalized[separator_frame + 1, 3] = 60
+    elif supported_label == "ac":
+        normalized[4, 2] = normalized[5, 4] = 60
+    elif supported_label:
+        normalized[4, 4] = 60
+    if original_state == "constant":
+        original[:, 1:] = -100
+    elif original_state == "unrelated":
+        original[5, 4] = 60
+    run = Mock(side_effect=[[original[None]], [normalized[None]]])
+    monkeypatch.setattr(pipeline, "load_session", Mock(return_value=SimpleNamespace(run=run)))
+
+    words = _align(audio, segments, "en", tmp_path, 1)
+
+    assert (tuple(word["text"] for word in words), run.call_count) == expected
+    if supported_label == "a":
+        assert words[0] == {"text": "a", "start_sec": 0.1, "end_sec": 0.2}
+        assert words[1] == {"text": "b", "start_sec": 9.0, "end_sec": 9.1}
+    if supported_label == "ac" and original_state == "unrelated":
+        normalized_start = 0.4
+        assert words[0]["start_sec"] == normalized_start
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+@pytest.mark.parametrize(
+    "empty_frames",
+    [1, 2, 20, None],
+    ids=["single-frame", "two-blank-frames", "blank", "zero-scores"],
+)
+def test_alignment_skips_unconfirmed_fragment_and_preserves_neighbors(
+    empty_frames: int | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rate = LocalSpeech.SAMPLE_RATE
+    two_frames = 2
+    gap_samples = {1: 512, two_frames: 800}.get(empty_frames or 20, rate)
+    audio = AudioSource(
+        BytesIO(np.linspace(-0.01, 0.01, 2 * rate + gap_samples, dtype="<f4").tobytes())
+    )
+    segments = (
+        Segment(AudioChunk(0, rate), "ab"),
+        Segment(
+            AudioChunk(rate, rate + gap_samples), "hello" if empty_frames == two_frames else "a b"
+        ),
+        Segment(AudioChunk(rate + gap_samples, audio.samples), "ab"),
+    )
+    dictionary = {"[pad]": 0, "|": 1, "a": 2, "b": 3, "c": 4, "h": 5, "e": 6, "l": 7, "o": 8}
+    _ = (tmp_path / LocalSpeechFiles.ALIGNMENT_METADATA).write_text(
+        json.dumps({"dictionary": dictionary}), encoding="utf-8"
+    )
+    empty = np.full((empty_frames or 20, len(dictionary)), -100, dtype=np.float32)
+    empty[:, 0] = 50
+    if empty_frames is None:
+        empty[4, 4] = 60
+    elif empty_frames == two_frames:
+        empty[1, 4] = -90
+    near_blank = np.full((20, len(dictionary)), -100, dtype=np.float32)
+    near_blank[:, 0] = 50
+    near_blank[1, 2] = near_blank[2, 3] = 49.999
+    run = Mock(side_effect=[[near_blank[None]], [empty[None]], [empty[None]], [near_blank[None]]])
+    monkeypatch.setattr(pipeline, "load_session", Mock(return_value=SimpleNamespace(run=run)))
+
+    assert _align(audio, segments, "en", tmp_path, 1) == [
+        {"text": "ab", "start_sec": 0.05, "end_sec": 0.15},
+        {
+            "text": "ab",
+            "start_sec": round(1.05 + gap_samples / rate, 3),
+            "end_sec": round(1.15 + gap_samples / rate, 3),
+        },
+    ]
+    assert run.call_count == len(segments) + 1
 
 
 @pytest.mark.skipif(
@@ -252,6 +406,7 @@ def test_native_alignment_can_place_a_character_after_a_gap_despite_blank_frame_
 
     native = load_native_alignment()
     aligned = native.align("ab", logits, "en", dictionary, 0.0, 1.0)
+    assert aligned is not None
     rate = LocalSpeech.SAMPLE_RATE
     segment = Segment(AudioChunk(0, rate), "ab")
 

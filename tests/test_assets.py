@@ -8,7 +8,11 @@ import numpy as np
 import pytest
 
 from cutto_local_transcript import assets, download
-from cutto_local_transcript.native import load_native_alignment
+from cutto_local_transcript.native import (
+    has_lexical_frames,
+    has_matching_ctc_word,
+    load_native_alignment,
+)
 
 
 def test_pinned_bundle_detects_missing_and_corrupted_files(
@@ -115,7 +119,7 @@ def test_native_loader_runs_the_packaged_helper() -> None:
     [0, 1, None],
     ids=["constant-frames", "shifted-constant-frames", "unrelated-frame"],
 )
-def test_native_alignment_rejects_segments_without_lexical_evidence(
+def test_native_alignment_reports_segments_without_lexical_evidence(
     frame_shift: int | None,
 ) -> None:
     native = load_native_alignment()
@@ -129,8 +133,81 @@ def test_native_alignment_rejects_segments_without_lexical_evidence(
         logits[:, 0] = 50
         logits[4, 4] = 60
 
-    with pytest.raises(ValueError, match="found no acoustic evidence"):
-        _ = native.align("a b", logits, "en", dictionary, 0.0, 1.0)
+    assert native.align("a b", logits, "en", dictionary, 0.0, 1.0) is None
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+def test_native_alignment_rejects_constant_nonblank_logits() -> None:
+    native = load_native_alignment()
+    logits = np.tile(np.array([0, 1], dtype=np.float32), (20, 1))
+    with pytest.raises(ValueError, match="constant nonblank logits"):
+        _ = native.align("a", logits, "en", {"[pad]": 0, "a": 1}, 0.0, 1.0)
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+def test_native_alignment_rejects_a_single_frame_for_a_long_recording() -> None:
+    native = load_native_alignment()
+    logits = np.array([[1, 0]], dtype=np.float32)
+    with pytest.raises(ValueError, match="single acoustic frame"):
+        _ = native.align("a", logits, "en", {"[pad]": 0, "a": 1}, 0.0, 10.0)
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+def test_native_alignment_retries_text_longer_than_supported_frames() -> None:
+    native = load_native_alignment()
+    dictionary = {"[pad]": 0, "h": 1, "e": 2, "l": 3, "o": 4}
+    logits = np.array([[0, 10, 0, 0, 0], [10, 0, 0, 0, 0]], dtype=np.float32)
+    bounds = (0.0, 0.05)
+    assert has_lexical_frames(logits, dictionary, bounds, text="hello")
+    assert native.align("hello", logits, "en", dictionary, *bounds) is None
+
+
+def test_letter_support_does_not_require_a_fully_representable_word() -> None:
+    dictionary = {"[pad]": 0, "a": 1, "c": 2, "o": 3, "v": 4, "i": 5, "d": 6}
+    logits = np.full((5, len(dictionary)), -10, dtype=np.float32)
+    logits[np.arange(len(logits)), [2, 3, 4, 5, 6]] = 10
+    assert has_lexical_frames(logits, dictionary, (0.0, 0.12), text="a COVID19")
+    assert not has_matching_ctc_word("a COVID19", logits, dictionary)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "labels", "matched"),
+    [
+        pytest.param("a b", [2, 3], True, id="glued-words"),
+        pytest.param("a b 42", [4, 0], False, id="unrelated-with-unrepresentable-word"),
+        pytest.param("a b 42", [2, 1, 4], True, id="one-representable-word-matches"),
+        pytest.param("42", [4, 0], True, id="no-representable-words"),
+    ],
+)
+def test_lexical_corroboration_checks_representable_words(
+    phrase: str, labels: list[int], *, matched: bool
+) -> None:
+    dictionary = {"[pad]": 0, "|": 1, "a": 2, "b": 3, "c": 4}
+    logits = np.full((len(labels), len(dictionary)), -10, dtype=np.float32)
+    logits[np.arange(len(labels)), labels] = 10
+    assert has_matching_ctc_word(phrase, logits, dictionary) is matched
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
+@pytest.mark.parametrize("bad_logit", [np.nan, np.inf])
+def test_native_alignment_rejects_invalid_logits_for_a_single_word(bad_logit: float) -> None:
+    native = load_native_alignment()
+    logits = np.zeros((20, 2), dtype=np.float32)
+    logits[6, 1] = bad_logit
+    with pytest.raises(ValueError, match="invalid acoustic logits"):
+        _ = native.align("a", logits, "en", {"[pad]": 0, "a": 1}, 0.0, 1.0)
 
 
 @pytest.mark.skipif(
@@ -143,7 +220,9 @@ def test_native_alignment_keeps_individual_weak_words() -> None:
     logits = np.full((20, 4), -100, dtype=np.float32)
     logits[:, 0] = 50
     logits[4, 2] = 49
-    first, second = native.align("a b", logits, "en", dictionary, 0.0, 1.0)
+    words = native.align("a b", logits, "en", dictionary, 0.0, 1.0)
+    assert words is not None
+    first, second = words
     assert first["word"] == "a"
     assert first.get("score", 0) > 0
     assert second["word"] == "b"

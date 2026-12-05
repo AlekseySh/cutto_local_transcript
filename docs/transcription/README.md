@@ -63,6 +63,19 @@ are finite seconds on the input's clock. Each interval satisfies
 sorted by nondecreasing start time. Intervals may overlap. Silence has no word
 entries.
 
+When a segment has no lexical acoustic support, or contains an isolated word
+with a minimal alignment span and no supporting frames, the module rechecks
+the same speech hypothesis after normalizing the audio. A segment still lacking
+support may be omitted while recognition of the rest of the input continues.
+For ordinary timings, the normalized pass can improve the alignment when it
+supports letters from the hypothesis. An unusually long interval without
+support in the original acoustic pass also needs a matching word or full
+letter sequence in the normalized pass when at least one word uses the
+alignment dictionary. The module uses the corroborating acoustic evidence to
+check for a shorter placement near either boundary.
+An interval without a unique supported placement keeps its timing and carries
+`end_doubtful`.
+
 ## Transcript JSON
 
 The required fields are `provider`, `language` and `words`. A language code
