@@ -46,19 +46,19 @@ On macOS, download and extract the source archive from a directory where you
 want to keep the installation.
 
 ```sh
-curl -fL https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.2.0.zip \
-  -o cutto-local-transcript-v0.2.0.zip
-unzip cutto-local-transcript-v0.2.0.zip
-cd cutto_local_transcript-0.2.0
+curl -fL https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.2.1.zip \
+  -o cutto-local-transcript-v0.2.1.zip
+unzip cutto-local-transcript-v0.2.1.zip
+cd cutto_local_transcript-0.2.1
 ```
 
-On Windows, extract the [v0.2.0 source archive](https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.2.0.zip)
+On Windows, extract the [v0.2.1 source archive](https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.2.1.zip)
 to a stable location and enter its root directory. On either platform, you
 can also clone the release tag.
 
 ```sh
-git clone --depth 1 --branch v0.2.0 https://github.com/AlekseySh/cutto_local_transcript.git cutto-local-transcript-v0.2.0
-cd cutto-local-transcript-v0.2.0
+git clone --depth 1 --branch v0.2.1 https://github.com/AlekseySh/cutto_local_transcript.git cutto-local-transcript-v0.2.1
+cd cutto-local-transcript-v0.2.1
 ```
 
 From the source root, install the dependencies and check Python.
@@ -82,11 +82,11 @@ will contain `whisper/`, `alignment/` and `diarization/`. Keep the same
 setting for verification and transcription.
 
 ```sh
-export CUTTO_LOCAL_MODELS="$HOME/speech-models/cutto-v0.2.0"
+export CUTTO_LOCAL_MODELS="$HOME/speech-models/whisper-turbo-fp32-beam5-nemotron-v1"
 ```
 
 ```powershell
-$env:CUTTO_LOCAL_MODELS = Join-Path $HOME 'speech-models\cutto-v0.2.0'
+$env:CUTTO_LOCAL_MODELS = Join-Path $HOME 'speech-models\whisper-turbo-fp32-beam5-nemotron-v1'
 ```
 
 ```sh
@@ -95,7 +95,7 @@ uv run --locked --no-dev cutto-transcribe doctor
 uv run --locked --no-dev cutto-transcribe info
 ```
 
-Version 0.2.0 uses the [pinned Hugging Face revision](https://huggingface.co/Lexibender/cutto-local-speech/tree/28674f9c393a7655da3211494b40b89671654d23)
+Version 0.2.1 uses the [pinned Hugging Face revision](https://huggingface.co/Lexibender/cutto-local-speech/tree/28674f9c393a7655da3211494b40b89671654d23)
 in the [model manifest](src/cutto_local_transcript/data/local-speech-manifest.json).
 The downloader keeps files that already match the manifest and verifies the
 size and SHA-256 of each download before replacing the corresponding file.
@@ -103,11 +103,11 @@ Run it again to continue after a failed download or repair missing or
 corrupt files. `doctor` checks the complete bundle, the CPU runtime, both FFmpeg
 tools and the packaged native alignment helper. `info` prints the module,
 model and cache identities as JSON. For this release, expect module version
-`0.2.0` and protocol version `1`.
+`0.2.1` and protocol version `1`.
 
 ## 4. Run both installation samples
 
-From the checkout root, download the [v0.2.0 test fixtures](https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.2.0/test_fixtures.zip)
+From the checkout root, download the [v0.2.1 test fixtures](https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.2.1/test_fixtures.zip)
 into `.local/`.
 
 On macOS:
@@ -115,14 +115,14 @@ On macOS:
 ```sh
 mkdir -p .local
 curl --fail --location --output .local/test_fixtures.zip \
-  https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.2.0/test_fixtures.zip
+  https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.2.1/test_fixtures.zip
 ```
 
 On Windows:
 
 ```powershell
 New-Item -ItemType Directory -Force .local | Out-Null
-$fixtureUrl = 'https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.2.0/test_fixtures.zip'
+$fixtureUrl = 'https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.2.1/test_fixtures.zip'
 Invoke-WebRequest -Uri $fixtureUrl -OutFile .local/test_fixtures.zip
 ```
 
