@@ -248,6 +248,52 @@ def test_alignment_preserves_native_word_end(*, doubtful: bool) -> None:
     (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
     reason="native alignment ships for macOS ARM64 and Windows x64",
 )
+@pytest.mark.parametrize(
+    ("quiet_letter_score", "expected"),
+    [
+        pytest.param(
+            7, {"text": "home.", "start_sec": 0.54, "end_sec": 0.68}, id="unique-placement"
+        ),
+        pytest.param(
+            6,
+            {"text": "home.", "start_sec": 0.54, "end_sec": 6.62, "end_doubtful": True},
+            id="unconfirmed-placement",
+        ),
+    ],
+)
+def test_alignment_repairs_or_flags_a_word_stretched_across_a_pause(
+    quiet_letter_score: int, expected: Word, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rate = LocalSpeech.SAMPLE_RATE
+    audio = AudioSource(BytesIO(bytes(8 * rate * LocalSpeech.PCM_BYTES)))
+    segment = Segment(AudioChunk(0, audio.samples), "go home.")
+    dictionary = {
+        symbol: index for index, symbol in enumerate(("[pad]", "|", "g", "o", "h", "m", "e"))
+    }
+    _ = (tmp_path / LocalSpeechFiles.ALIGNMENT_METADATA).write_text(
+        json.dumps({"dictionary": dictionary}), encoding="utf-8"
+    )
+    logits = np.full((400, len(dictionary)), -8, dtype=np.float32)
+    logits[:, dictionary["[pad]"]] = 8
+    for frame, character in ((20, "g"), (22, "o"), (24, "|"), (27, "h"), (29, "o"), (31, "m")):
+        logits[frame, dictionary[character]] = 12
+    # A louder stray frame after the pause makes the initial alignment extend the word.
+    logits[33, dictionary["e"]] = quiet_letter_score
+    logits[330, dictionary["e"]] = 12
+    run = Mock(return_value=[logits[None]])
+    monkeypatch.setattr(pipeline, "load_session", Mock(return_value=SimpleNamespace(run=run)))
+
+    assert _align(audio, (segment,), "en", tmp_path, 1) == [
+        {"text": "go", "start_sec": 0.4, "end_sec": 0.48},
+        expected,
+    ]
+    run.assert_called_once()
+
+
+@pytest.mark.skipif(
+    (sys.platform, platform.machine().lower()) not in {("darwin", "arm64"), ("win32", "amd64")},
+    reason="native alignment ships for macOS ARM64 and Windows x64",
+)
 @pytest.mark.parametrize("recover", [True, False], ids=["quiet-word", "unsupported-word"])
 def test_alignment_retries_compact_singleton_without_affecting_other_words(
     *, recover: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

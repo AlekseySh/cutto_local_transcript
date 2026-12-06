@@ -57,23 +57,23 @@ Equivalent reinstalls and executable moves keep the same cache identity.
 
 ## Audio and timestamps
 
-The input is mono 16 kHz FLAC. Time zero is the first decoded sample. Timestamps
-are finite seconds on the input's clock. Each interval satisfies
+The input is mono 16 kHz FLAC. Time zero is the first decoded sample. The module
+processes the complete file, including its pauses. Timestamps are finite seconds
+on the input's clock. Each interval satisfies
 `0 <= start_sec < end_sec <= decoded duration`. Words and sound events are each
 sorted by nondecreasing start time. Intervals may overlap. Silence has no word
 entries.
 
-When a segment has no lexical acoustic support, or contains an isolated word
-with a minimal alignment span and no supporting frames, the module rechecks
-the same speech hypothesis after normalizing the audio. A segment still lacking
-support may be omitted while recognition of the rest of the input continues.
-For ordinary timings, the normalized pass can improve the alignment when it
-supports letters from the hypothesis. An unusually long interval without
-support in the original acoustic pass also needs a matching word or full
-letter sequence in the normalized pass when at least one word uses the
-alignment dictionary. The module uses the corroborating acoustic evidence to
-check for a shorter placement near either boundary.
-An interval without a unique supported placement keeps its timing and carries
+If the acoustic alignment lacks evidence for a recognition segment, the
+module retries with normalized audio. It can omit an unsupported segment and
+still return words from the rest of the recording on the original clock.
+If a low-evidence segment also has an unusually long word interval,
+the normalized audio must support one of its dictionary words or the combined
+letter sequence of those words, when the dictionary can represent any of them.
+
+A word stretched over a pause may move to a shorter interval when the model
+supports exactly one placement near either edge of the original interval.
+Without a unique placement, the module keeps the interval and sets
 `end_doubtful`.
 
 ## Transcript JSON
