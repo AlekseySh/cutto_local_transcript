@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CUTTO transcription CLI v1 transcript",
+  "title": "CUTTO transcription CLI v2 transcript",
   "type": "object",
   "additionalProperties": false,
   "required": ["provider", "language", "words"],
   "properties": {
     "provider": {"$ref": "info.schema.json"},
-    "language": {"type": "string", "pattern": "^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?(?![\\s\\S])"},
+    "language": {"$ref": "info.schema.json#/$defs/language"},
     "language_confidence": {"$ref": "#/$defs/confidence"},
     "words": {"type": "array", "items": {"$ref": "#/$defs/word"}},
     "sound_events": {"type": "array", "items": {"$ref": "#/$defs/sound_event"}}

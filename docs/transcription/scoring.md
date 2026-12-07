@@ -1,6 +1,6 @@
 # Score a transcript
 
-From the repository root, score a v1 JSON transcript against independently
+From the repository root, score a JSON transcript against independently
 annotated reference words.
 
 ```sh
@@ -42,7 +42,7 @@ Rates and percentiles with no eligible observations are reported as `null`.
 
 ## Diarization error rate
 
-The v1 transcript provides word-level labels. Time-based DER requires separate
+The transcript provides word-level labels. Time-based DER requires separate
 continuous speaker activity from both the reference and the prediction. Supply
 `--reference-turns` and `--prediction-turns` with JSON arrays whose entries
 have `start`, `end` and `speaker`. Include the recording duration in seconds

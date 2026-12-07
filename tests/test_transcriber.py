@@ -46,14 +46,20 @@ if TYPE_CHECKING:
         pytest.param(LocalSpeech.MAX_TOKENS, False, id="limit-without-eos"),
     ],
 )
+@pytest.mark.parametrize("forced_language", [None, "fr"], ids=["detect", "force"])
 def test_recognition_rejects_only_saturated_segments_without_eos(
-    length: int, *, eos: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    length: int,
+    forced_language: str | None,
+    *,
+    eos: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     vocabulary = {
         "hello": 0,
         "<|endoftext|>": 1,
         "<|startoftranscript|>": 2,
-        "<|en|>": 3,
+        "<|fr|>": 3,
         "<|transcribe|>": 4,
         "<|notimestamps|>": 5,
     }
@@ -80,11 +86,12 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     generated = [0] * (length - len(prompt))
     if eos:
         generated[1:] = [1] * (len(generated) - 1)
-    language = [2, 3, *([0] * (LocalSpeech.LANGUAGE_TOKENS - 2))]
+    detection = [2, 3, *([0] * (LocalSpeech.LANGUAGE_TOKENS - 2))]
+    votes = (np.array([[detection]], dtype=np.int32),) if forced_language is None else ()
     # The silent window participates in decoding, but has no language vote.
     sequences = iter(
         (
-            np.array([[language]], dtype=np.int32),
+            *votes,
             np.array([[prompt + generated]], dtype=np.int32),
             np.array([[[*prompt, 0, 1]]], dtype=np.int32),
             np.zeros((1, 1, LocalSpeech.MAX_TOKENS), dtype=np.int32),
@@ -105,15 +112,29 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     report_position = Mock()
     if length == LocalSpeech.MAX_TOKENS and not eos:
         with pytest.raises(ValueError, match="token limit without an end token"):
-            _ = recognition.recognize(audio, chunks, tmp_path, 1, report_position=report_position)
+            _ = recognition.recognize(
+                audio,
+                chunks,
+                tmp_path,
+                1,
+                report_position=report_position,
+                supported_languages=("fr",),
+                forced_language=forced_language,
+            )
         decode.assert_not_called()
         report_position.assert_called_once_with(0)
     else:
         assert recognition.recognize(
-            audio, chunks, tmp_path, 1, report_position=report_position
+            audio,
+            chunks,
+            tmp_path,
+            1,
+            report_position=report_position,
+            supported_languages=("fr",),
+            forced_language=forced_language,
         ) == (
             (Segment(chunks[0], "hello"), Segment(chunks[1], ""), Segment(chunks[2], "")),
-            "en",
+            "fr",
         )
         assert next(sequences, None) is None
         decode.assert_called_once_with([0], skip_special_tokens=True)
@@ -159,12 +180,16 @@ def test_progress_covers_supplied_file_before_alignment(
         _threads: int,
         *,
         report_position: Callable[[int], None],
+        supported_languages: list[str],
+        forced_language: str | None,
     ) -> tuple[tuple[Segment, ...], str]:
+        assert supported_languages == ["en", "ru"]
+        assert forced_language == "ru"
         assert not events
         report_position(0)
         for chunk in chunks:
             report_position(chunk.end)
-        return tuple(Segment(chunk, "speech") for chunk in chunks), "en"
+        return tuple(Segment(chunk, "speech") for chunk in chunks), forced_language
 
     def align_after_finalizing(*_args: object) -> list[Word]:
         assert events == expected
@@ -174,22 +199,36 @@ def test_progress_covers_supplied_file_before_alignment(
     monkeypatch.setattr(pipeline, "recognize", recognize)
     monkeypatch.setattr(pipeline, "_align", align)
 
-    transcript = pipeline.transcribe(tmp_path / "input.flac", threads=1, progress=events.append)
+    transcript = pipeline.transcribe(
+        tmp_path / "input.flac", threads=1, forced_language="ru", progress=events.append
+    )
 
     assert events == expected
-    assert align.call_count == bool(seconds)
+    if seconds:
+        align.assert_called_once_with(
+            audio,
+            tuple(Segment(chunk, "speech") for chunk in audio.chunks()),
+            "ru",
+            tmp_path / LocalSpeechFiles.ALIGNMENT_DIRECTORY / "ru",
+            1,
+        )
+    else:
+        align.assert_not_called()
     assert transcript["words"] == []
 
 
+@pytest.mark.parametrize("forced_language", [None, "ru"])
 def test_zero_pcm_has_no_language_and_reports_complete_coverage(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    forced_language: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     audio = AudioSource(BytesIO(np.zeros(60 * LocalSpeech.SAMPLE_RATE, dtype="<f4").tobytes()))
     monkeypatch.setattr(pipeline, "decoded_audio", Mock(return_value=nullcontext(audio)))
     monkeypatch.setattr(pipeline, "model_root", Mock(return_value=tmp_path))
     monkeypatch.setattr(pipeline, "verify_model_bundle", Mock())
     events: list[ProgressEvent] = []
-    transcript = pipeline.transcribe(tmp_path / "input.flac", threads=1, progress=events.append)
+    transcript = pipeline.transcribe(
+        tmp_path / "input.flac", threads=1, forced_language=forced_language, progress=events.append
+    )
     assert transcript["language"] == "und"
     assert transcript["words"] == []
     assert events == [
@@ -211,7 +250,7 @@ def test_language_samples_are_spread_across_candidate_windows() -> None:
 def test_language_selection_uses_supported_majority(
     samples: tuple[str, ...], expected: str
 ) -> None:
-    assert _select_language(samples) == expected
+    assert _select_language(samples, ("en", "ru")) == expected
 
 
 def test_language_selection_stops_after_a_majority() -> None:
@@ -220,7 +259,7 @@ def test_language_selection_stops_after_a_majority() -> None:
         yield "en"
         pytest.fail("a third sample was requested after finding a majority")
 
-    assert _select_language(samples()) == "en"
+    assert _select_language(samples(), ("en", "ru")) == "en"
 
 
 @pytest.mark.parametrize(
@@ -230,8 +269,8 @@ def test_language_selection_stops_after_a_majority() -> None:
 def test_language_selection_fails_for_unsupported_or_split_vote(
     samples: tuple[str, ...], message: str
 ) -> None:
-    with pytest.raises(ValueError, match=message):
-        _ = _select_language(samples)
+    with pytest.raises(ValueError, match=rf"{message}.*Supported languages: de, it\."):
+        _ = _select_language(samples, ("de", "it"))
 
 
 @pytest.mark.parametrize("doubtful", [False, True])

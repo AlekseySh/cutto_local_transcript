@@ -1,18 +1,70 @@
 import hashlib
+import json
 import platform
 import sys
 import tarfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
-from cutto_local_transcript import assets, download
+from cutto_local_transcript import assets, doctor, download
+from cutto_local_transcript.doctor import _check_model_bundle  # pyright: ignore[reportPrivateUsage]
 from cutto_local_transcript.native import (
     has_lexical_frames,
     has_matching_ctc_word,
     load_native_alignment,
 )
+
+
+def test_alignment_languages_come_from_complete_valid_manifest_pairs() -> None:
+    paths = (
+        "alignment/fr/model.onnx",
+        "alignment/fr/metadata.json",
+        "alignment/pt-BR/model.onnx",
+        "alignment/pt-BR/metadata.json",
+        "alignment/en/model.onnx",
+        "alignment/en/model.onnx",
+        "alignment/en/metadata.json",
+        "alignment/ru/model.onnx",
+        "alignment/de/metadata.json",
+        "alignment/zh_Hant/model.onnx",
+        "alignment/zh_Hant/metadata.json",
+        "alignment/ca/extra/model.onnx",
+        "alignment/ca/extra/metadata.json",
+    )
+    manifest: assets.ModelManifest = {
+        "bundle_id": "test-bundle",
+        "revision": "test-revision",
+        "files": [{"path": path, "size_bytes": 0, "sha256": "", "url": ""} for path in paths],
+    }
+
+    assert assets.alignment_languages(manifest) == ["en", "fr"]
+
+    manifest["files"].clear()
+    with pytest.raises(ValueError, match="no complete alignment models"):
+        _ = assets.alignment_languages(manifest)
+
+
+def test_doctor_requires_a_whisper_token_for_each_alignment_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tokenizer = tmp_path / "whisper" / "tokenizer.json"
+    tokenizer.parent.mkdir()
+    monkeypatch.setenv(assets.MODELS_ENV, str(tmp_path))
+    monkeypatch.setattr(doctor, "verify_model_bundle", Mock(return_value=None))
+    monkeypatch.setattr(doctor, "alignment_languages", Mock(return_value=["en", "fr"]))
+    vocabulary = {"<|en|>": 0, "<|fr|>": 1}
+    model = {"type": "WordLevel", "vocab": vocabulary, "unk_token": "[UNK]"}
+    _ = tokenizer.write_text(json.dumps({"model": model}), encoding="utf-8")
+
+    _check_model_bundle()
+
+    del vocabulary["<|fr|>"]
+    _ = tokenizer.write_text(json.dumps({"model": model}), encoding="utf-8")
+    with pytest.raises(ValueError, match="Whisper tokenizer has no language token for: fr"):
+        _check_model_bundle()
 
 
 def test_pinned_bundle_detects_missing_and_corrupted_files(

@@ -1,4 +1,4 @@
-"""Score CUTTO v1 transcripts against timed reference words."""
+"""Score CUTTO transcripts against timed reference words."""
 
 import argparse
 import json
@@ -295,7 +295,7 @@ def score_turns(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("--reference", required=True, type=Path, help="timed reference JSON")
-    _ = parser.add_argument("--prediction", required=True, type=Path, help="CLI v1 transcript JSON")
+    _ = parser.add_argument("--prediction", required=True, type=Path, help="CLI transcript JSON")
     _ = parser.add_argument(
         "--reference-turns", type=Path, help="reference speaker turn array JSON"
     )

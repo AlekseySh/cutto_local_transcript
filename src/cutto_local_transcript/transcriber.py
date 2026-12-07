@@ -54,7 +54,13 @@ type ProgressEvent = _ProgressPhase | _RecognitionProgress
 type Progress = Callable[[ProgressEvent], None]
 
 
-def transcribe(path: Path, *, threads: int, progress: Progress | None = None) -> Transcript:
+def transcribe(
+    path: Path,
+    *,
+    threads: int,
+    forced_language: str | None = None,
+    progress: Progress | None = None,
+) -> Transcript:
     models = model_root().resolve()
     verify_model_bundle(models)
     provider = provider_info()
@@ -83,6 +89,8 @@ def transcribe(path: Path, *, threads: int, progress: Progress | None = None) ->
             models / LocalSpeechFiles.WHISPER_DIRECTORY,
             threads,
             report_position=report_position,
+            supported_languages=provider["supported_languages"],
+            forced_language=forced_language,
         )
         if progress is not None:
             progress({"phase": "finalizing"})

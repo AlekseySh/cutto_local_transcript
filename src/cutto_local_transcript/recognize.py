@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -10,11 +9,11 @@ import numpy as np
 from tokenizers import Tokenizer
 from transformers import WhisperFeatureExtractor
 
-from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
+from cutto_local_transcript.const import WHISPER_LANGUAGE_CODE, LocalSpeech, LocalSpeechFiles
 from cutto_local_transcript.onnx import load_session
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -34,17 +33,18 @@ class Segment:
     text: str
 
 
-def recognize(
+def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
     audio: AudioSource,
     chunks: tuple[AudioChunk, ...],
     directory: Path,
     threads: int,
     *,
     report_position: Callable[[int], None],
+    supported_languages: Sequence[str],
+    forced_language: str | None = None,
 ) -> tuple[tuple[Segment, ...], str]:
     zero = {chunk for chunk in chunks if not np.any(audio.read(chunk.start, chunk.end))}
-    samples = _language_samples(tuple(chunk for chunk in chunks if chunk not in zero))
-    if not samples:
+    if len(zero) == len(chunks):
         report_position(0)
         report_position(audio.samples)
         return (), "und"
@@ -70,7 +70,10 @@ def recognize(
         sampled[chunk] = features
         return _detect_language(model, tokenizer, features)
 
-    language = _select_language(detect(chunk) for chunk in samples)
+    language = forced_language
+    if language is None:
+        samples = _language_samples(tuple(chunk for chunk in chunks if chunk not in zero))
+        language = _select_language((detect(chunk) for chunk in samples), supported_languages)
     prompt = [
         vocabulary[token]
         for token in (
@@ -160,21 +163,24 @@ def _language_samples(candidates: tuple[AudioChunk, ...]) -> tuple[AudioChunk, .
     return candidates
 
 
-def _select_language(detections: Iterable[str]) -> str:
+def _select_language(detections: Iterable[str], supported_languages: Sequence[str]) -> str:
     votes: Counter[str] = Counter()
     for detection in detections:
         votes[detection] += 1
         if votes[detection] > LocalSpeech.LANGUAGE_SAMPLE_LIMIT // 2:
             break
     match votes.most_common(1):
-        case [(("en" | "ru") as language, count)] if count * 2 > votes.total():
-            return language
         case [(language, count)] if count * 2 > votes.total():
-            message = f"Local transcription detected unsupported language {language!r}; only Russian and English are supported."
-            raise ValueError(message)
+            if language in supported_languages:
+                return language
+            message = f"Local transcription detected unsupported language {language!r}."
         case _:
-            message = "Local transcription could not determine a dominant language; use Russian or English audio with one primary language."
-            raise ValueError(message)
+            message = (
+                "Local transcription could not determine a dominant language. "
+                "Use audio with one primary language."
+            )
+    message = f"{message} Supported languages: {', '.join(supported_languages)}."
+    raise ValueError(message)
 
 
 def _detect_language(
@@ -184,7 +190,9 @@ def _detect_language(
     languages = {
         token: spelling[2:-2]
         for spelling, token in vocabulary.items()
-        if re.fullmatch(r"<\|[a-z]{2,3}\|>", spelling)
+        if spelling.startswith("<|")
+        and spelling.endswith("|>")
+        and WHISPER_LANGUAGE_CODE.fullmatch(spelling[2:-2])
     }
     prefix_mask = np.zeros((1, tokenizer.get_vocab_size()), np.int32)
     prefix_mask[:, list(languages)] = 1

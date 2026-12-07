@@ -12,6 +12,7 @@ import pytest
 from jsonschema import validate
 from referencing.jsonschema import DRAFT202012, EMPTY_REGISTRY
 
+from cutto_local_transcript import cli
 from cutto_local_transcript.audio import decoded_audio
 from cutto_local_transcript.const import LocalSpeech
 from cutto_local_transcript.identity import DISTRIBUTION, ProviderInfo
@@ -57,7 +58,37 @@ def _run_cli(
     )
 
 
-def test_installed_info_matches_v1_and_is_independent_of_model_location(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [((), None), (("--language", "auto"), None), (("--language", "ru"), "ru")],
+)
+def test_transcribe_cli_forwards_requested_language(
+    arguments: tuple[str, ...], expected: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def transcribe(input_path: Path, output_path: Path, forced_language: str | None) -> int:
+        assert input_path == Path("sample.flac")
+        assert output_path == Path("result.json")
+        assert forced_language == expected
+        return 0
+
+    monkeypatch.setattr(cli, "_run_transcribe", transcribe)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cutto-transcribe",
+            "transcribe",
+            "--input",
+            "sample.flac",
+            "--output",
+            "result.json",
+            *arguments,
+        ],
+    )
+    assert cli.main() == 0
+
+
+def test_installed_info_matches_v2_and_is_independent_of_model_location(tmp_path: Path) -> None:
     first = _run_cli("info", model_root=tmp_path / "missing models")
     second = _run_cli("info", model_root=tmp_path / "другая папка")
     assert first.returncode == second.returncode == 0
@@ -65,6 +96,7 @@ def test_installed_info_matches_v1_and_is_independent_of_model_location(tmp_path
     info = cast("ProviderInfo", json.loads(first.stdout))
     validate(info, _schema("info.schema.json"))
     assert info["module_version"] == version(DISTRIBUTION)
+    assert info["supported_languages"] == ["en", "ru"]
     assert info == json.loads(second.stdout)
 
 
@@ -189,6 +221,19 @@ def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     assert set(tmp_path.iterdir()) == {source, output}
 
 
+def test_transcribe_rejects_unsupported_language_before_processing(tmp_path: Path) -> None:
+    argument_error = 2
+    output = tmp_path / "output.json"
+    result = _run_cli(
+        "transcribe", "--input", tmp_path / "missing.flac", "--output", output, "--language", "fr"
+    )
+
+    assert result.returncode == argument_error
+    assert not result.stdout
+    assert "--language: unsupported language 'fr'. Expected auto or one of en, ru." in result.stderr
+    assert not output.exists()
+
+
 def test_cli_does_not_offer_cutto_configuration() -> None:
     result = _run_cli("--help")
     assert result.returncode == 0
@@ -202,11 +247,11 @@ def test_self_test_requires_an_extracted_fixture_directory(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(SMOKE_AUDIO is None, reason="run make smoke with a speech FLAC")
-def test_installed_transcription_smoke() -> None:
+@pytest.mark.parametrize("mode", ["auto", "forced"])
+def test_installed_transcription_smoke(mode: str) -> None:
     assert SMOKE_AUDIO, "Set AUDIO to a mono 16 kHz FLAC with speech"
     source = Path(SMOKE_AUDIO).resolve(strict=True)
     language = os.environ["CUTTO_SMOKE_LANGUAGE"]
-    assert language in {"ru", "en"}, "Set LANGUAGE=ru or LANGUAGE=en"
     with decoded_audio(source) as audio:
         duration = audio.samples / LocalSpeech.SAMPLE_RATE
 
@@ -218,10 +263,22 @@ def test_installed_transcription_smoke() -> None:
     provider = cast("ProviderInfo", json.loads(info.stdout))
     info_schema = _schema("info.schema.json")
     validate(provider, info_schema)
+    supported = provider["supported_languages"]
+    assert language in supported, f"Set LANGUAGE to one of {', '.join(supported)}"
 
     with TemporaryDirectory(prefix="cutto-smoke-") as directory:
         output = Path(directory) / "результат smoke.json"
-        result = _run_cli("transcribe", "--input", source, "--output", output, timeout=3600)
+        requested = language if mode == "forced" else mode
+        result = _run_cli(
+            "transcribe",
+            "--input",
+            source,
+            "--output",
+            output,
+            "--language",
+            requested,
+            timeout=3600,
+        )
         assert result.returncode == 0, result.stderr
         assert not result.stdout
         transcript = cast("_SmokeTranscript", json.loads(output.read_bytes()))

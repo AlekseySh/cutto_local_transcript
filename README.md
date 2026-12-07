@@ -24,7 +24,7 @@ contiguous windows and detects one primary language per file. Use separate
 inputs for speech in different languages. Digital silence and results with no
 recognized words produce an empty transcript with language `und`.
 
-See the [v1 CLI and JSON reference](docs/transcription/README.md) for command,
+See the [v2 CLI and JSON reference](docs/transcription/README.md) for command,
 output and progress details. See [Development](DEVELOPMENT.md) for contributor
 checks and the [scorer](docs/transcription/scoring.md) for transcript comparison.
 

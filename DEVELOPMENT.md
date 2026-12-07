@@ -15,12 +15,12 @@ repository root. See [Install](INSTALL.md) for runtime setup and verification.
 | `make build` | Build a wheel in `dist/`. |
 
 Test public behavior with pytest. Keep runtime dependencies limited to the local
-transcription stack. Update the [v1 contract](docs/transcription/README.md),
+transcription stack. Update the [CLI contract](docs/transcription/README.md),
 examples and tests together when the command or JSON interface changes.
 
 Run `cutto-transcribe self-test` with the released samples on each supported
 platform when checking an installation. To test another audio file, use
-`make smoke AUDIO=.local/clip.flac LANGUAGE=ru` (or `LANGUAGE=en`).
+`make smoke AUDIO=.local/clip.flac LANGUAGE=ru` with a language listed by `info`.
 
 Keep model files, credentials, working recordings, annotations, transcripts and
 measurements out of Git. Use `.local/` for local working data and synthetic

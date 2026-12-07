@@ -102,8 +102,11 @@ size and SHA-256 of each download before replacing the corresponding file.
 Run it again to continue after a failed download or repair missing or
 corrupt files. `doctor` checks the complete bundle, the CPU runtime, both FFmpeg
 tools and the packaged native alignment helper. `info` prints the module,
-model and cache identities as JSON. For this release, expect module version
-`0.2.1` and protocol version `1`.
+model and cache identities as JSON. The published `v0.2.1` archive reports
+module version `0.2.1` and protocol version `1`. The unreleased source checkout
+implements [protocol v2](docs/transcription/README.md), which adds the bundle's
+supported languages to the provider metadata. This protocol change preserves
+the bundle and cache identity.
 
 ## 4. Run both installation samples
 

@@ -1,17 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CUTTO transcription CLI v1 provider information",
+  "title": "CUTTO transcription CLI v2 provider information",
   "type": "object",
   "additionalProperties": false,
-  "required": ["protocol_version", "module_id", "module_version", "model_id", "cache_identity"],
+  "required": ["protocol_version", "module_id", "module_version", "model_id", "cache_identity", "supported_languages"],
   "properties": {
-    "protocol_version": {"type": "integer", "const": 1},
+    "protocol_version": {"type": "integer", "const": 2},
     "module_id": {"$ref": "#/$defs/nonblank"},
     "module_version": {"$ref": "#/$defs/nonblank"},
     "model_id": {"$ref": "#/$defs/nonblank"},
-    "cache_identity": {"$ref": "#/$defs/nonblank"}
+    "cache_identity": {"$ref": "#/$defs/nonblank"},
+    "supported_languages": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/language"}
+    }
   },
   "$defs": {
-    "nonblank": {"type": "string", "pattern": "\\S"}
+    "nonblank": {"type": "string", "pattern": "\\S"},
+    "language": {"type": "string", "pattern": "^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?(?![\\s\\S])"}
   }
 }

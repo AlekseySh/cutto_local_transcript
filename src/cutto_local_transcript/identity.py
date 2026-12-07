@@ -3,7 +3,7 @@ import json
 from importlib.metadata import version
 from typing import Literal, TypedDict
 
-from cutto_local_transcript.assets import model_manifest, native_manifest
+from cutto_local_transcript.assets import alignment_languages, model_manifest, native_manifest
 
 DISTRIBUTION = "cutto-local-transcript"
 MODULE_ID = "com.cutto.local-transcript"
@@ -13,11 +13,12 @@ ALGORITHM_VERSION = 5
 
 
 class ProviderInfo(TypedDict):
-    protocol_version: Literal[1]
+    protocol_version: Literal[2]
     module_id: str
     module_version: str
     model_id: str
     cache_identity: str
+    supported_languages: list[str]
 
 
 def provider_info() -> ProviderInfo:
@@ -34,9 +35,10 @@ def provider_info() -> ProviderInfo:
     }
     cache_identity = hashlib.sha256(json.dumps(compatibility, sort_keys=True).encode()).hexdigest()
     return {
-        "protocol_version": 1,
+        "protocol_version": 2,
         "module_id": MODULE_ID,
         "module_version": version(DISTRIBUTION),
         "model_id": MODEL_ID,
         "cache_identity": cache_identity,
+        "supported_languages": alignment_languages(model),
     }

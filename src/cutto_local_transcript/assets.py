@@ -1,8 +1,10 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypedDict, cast
+
+from cutto_local_transcript.const import WHISPER_LANGUAGE_CODE, LocalSpeechFiles
 
 DATA = Path(__file__).with_name("data")
 NATIVE_DATA = DATA / "native_alignment"
@@ -37,6 +39,25 @@ def model_manifest() -> ModelManifest:
         "ModelManifest",
         json.loads((DATA / "local-speech-manifest.json").read_text(encoding="utf-8")),
     )
+
+
+def alignment_languages(manifest: ModelManifest) -> list[str]:
+    paths = {PurePosixPath(item["path"]) for item in manifest["files"]}
+    alignment_directory = PurePosixPath(LocalSpeechFiles.ALIGNMENT_DIRECTORY)
+    languages = sorted(
+        path.parent.name
+        for path in paths
+        if path.name == LocalSpeechFiles.MODEL
+        and path.parent.parent == alignment_directory
+        and WHISPER_LANGUAGE_CODE.fullmatch(path.parent.name)
+        and path.with_name(LocalSpeechFiles.ALIGNMENT_METADATA) in paths
+    )
+    match languages:
+        case []:
+            message = "The model manifest declares no complete alignment models for Whisper language codes."
+            raise ValueError(message)
+        case _:
+            return languages
 
 
 def native_manifest() -> NativeManifest:

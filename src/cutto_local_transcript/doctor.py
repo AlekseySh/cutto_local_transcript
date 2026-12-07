@@ -6,7 +6,13 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Protocol, cast
 
-from cutto_local_transcript.assets import verify_model_bundle
+from cutto_local_transcript.assets import (
+    alignment_languages,
+    model_manifest,
+    model_root,
+    verify_model_bundle,
+)
+from cutto_local_transcript.const import LocalSpeechFiles
 from cutto_local_transcript.runtime import configure_compute, resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
@@ -56,6 +62,28 @@ def _check_native() -> None:
     load_native_alignment().smoke_test()
 
 
+def _check_model_bundle() -> None:
+    from tokenizers import Tokenizer  # noqa: PLC0415 - configure first
+
+    root = model_root()
+    verify_model_bundle(root)
+    tokenizer = Tokenizer.from_file(
+        str(root / LocalSpeechFiles.WHISPER_DIRECTORY / LocalSpeechFiles.TOKENIZER)
+    )
+    vocabulary = tokenizer.get_vocab()
+    missing = [
+        language
+        for language in alignment_languages(model_manifest())
+        if f"<|{language}|>" not in vocabulary
+    ]
+    match missing:
+        case []:
+            return
+        case _:
+            message = f"Whisper tokenizer has no language token for: {', '.join(missing)}."
+            raise ValueError(message)
+
+
 def run_doctor() -> int:
     _ = configure_compute()
     checks: tuple[tuple[str, Callable[[], None]], ...] = (
@@ -63,7 +91,7 @@ def run_doctor() -> int:
         ("ffmpeg", _check_ffmpeg),
         ("ffprobe", _check_ffprobe),
         ("native word alignment", _check_native),
-        ("model bundle", verify_model_bundle),
+        ("model bundle", _check_model_bundle),
     )
     failures = 0
     for name, check in checks:

@@ -1,11 +1,11 @@
-# Transcription CLI v1
+# Transcription CLI v2
 
-The v1 interface consists of the following commands and their JSON formats.
+The v2 interface consists of the following commands and their JSON formats.
 Paths can contain spaces and Unicode. Pass each path as one argument.
 
 ```text
 cutto-transcribe info
-cutto-transcribe transcribe --input /path/to/audio.flac --output /path/to/transcript.json
+cutto-transcribe transcribe --input /path/to/audio.flac --output /path/to/transcript.json [--language auto|<code>]
 cutto-transcribe doctor
 ```
 
@@ -16,8 +16,13 @@ cutto-transcribe doctor
   the requested output path on success. The output conforms to the
   [transcript schema](transcript.schema.json). Use a different output path
   for each concurrent invocation.
+  Omit `--language` or pass `--language auto` to detect the dominant language.
+  Pass a code from `info.supported_languages` to use that language for both
+  recognition and word alignment without detection. Other values are rejected
+  before the module processes audio or loads models.
 - `doctor` checks the local CPU runtime, FFmpeg tools, native alignment helper
-  and model bundle without processing media.
+  and model bundle without processing media. It verifies that the Whisper
+  tokenizer has a matching language token for each declared alignment language.
 
 Commands exit zero on success and nonzero on failure. Diagnostics go to stderr.
 The [installation guide](../../INSTALL.md) describes the `download-models` and
@@ -46,14 +51,24 @@ transcript after the command exits successfully.
 
 | Field | Meaning |
 | --- | --- |
-| `protocol_version` | CLI and JSON contract version, `1` for this reference. |
+| `protocol_version` | CLI and JSON contract version, `2` for this reference. |
 | `module_id` | Stable identifier of the module across releases and installations. |
 | `module_version` | Module release version. |
 | `model_id` | Effective model identifier for display. |
 | `cache_identity` | Identifier of the pinned model and settings that affect output compatibility. |
+| `supported_languages` | Nonempty list of supported language codes, sorted lexicographically and without duplicates. |
 
 The transcript's `provider` object contains the same fields as `info`.
-Equivalent reinstalls and executable moves keep the same cache identity.
+Hosts must validate `protocol_version` independently of `module_version` and `cache_identity`.
+Equivalent reinstalls and executable moves keep the same cache identity. The
+CLI protocol version and its capability metadata do not enter the cache identity
+calculation.
+
+The module derives `supported_languages` from the pinned model manifest. A
+language is supported when the manifest declares both `alignment/<language>/model.onnx`
+and `alignment/<language>/metadata.json`. The directory code must have two or
+three lowercase ASCII letters and match the Whisper language token exactly.
+The current bundle supports `en` and `ru`.
 
 ## Audio and timestamps
 
@@ -81,8 +96,9 @@ Without a unique placement, the module keeps the interval and sets
 The required fields are `provider`, `language` and `words`. A language code
 contains two or three ASCII letters and may have an optional four-letter script
 and a two-letter or three-digit region, joined by hyphens. Examples include
-`en`, `pt-BR` and `zh-Hant-TW`. The module recognizes Russian and English.
-No recognized words yields an empty `words` array and language `und`.
+`en`, `pt-BR` and `zh-Hant-TW`. When the transcript contains words, `language`
+reports the detected or requested code from `provider.supported_languages`.
+With an empty `words` array, the module returns the reserved code `und`.
 
 Each word contains `text`, `start_sec` and `end_sec`. Punctuation stays with the
 adjacent word it belongs to. Optional `leading_text` contains whitespace before
