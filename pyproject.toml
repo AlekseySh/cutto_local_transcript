@@ -1,6 +1,6 @@
 [project]
 name = "cutto-local-transcript"
-version = "0.2.1"
+version = "0.2.2"
 description = "Local transcription for the CUTTO external transcription CLI"
 readme = "README.md"
 license-files = [
