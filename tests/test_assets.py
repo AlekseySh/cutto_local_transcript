@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from cutto_local_transcript import assets, doctor, download
+from cutto_local_transcript.const import Whisper
 from cutto_local_transcript.doctor import _check_model_bundle  # pyright: ignore[reportPrivateUsage]
 from cutto_local_transcript.native import (
     has_lexical_frames,
@@ -55,14 +56,19 @@ def test_doctor_requires_a_whisper_token_for_each_alignment_language(
     monkeypatch.setenv(assets.MODELS_ENV, str(tmp_path))
     monkeypatch.setattr(doctor, "verify_model_bundle", Mock(return_value=None))
     monkeypatch.setattr(doctor, "alignment_languages", Mock(return_value=["en", "fr"]))
-    vocabulary = {"<|en|>": 0, "<|fr|>": 1}
-    model = {"type": "WordLevel", "vocab": vocabulary, "unk_token": "[UNK]"}
-    _ = tokenizer.write_text(json.dumps({"model": model}), encoding="utf-8")
+    added = [
+        {"id": 0, "content": Whisper.END_OF_TEXT, "special": True},
+        {"id": 1, "content": "<|en|>", "special": True},
+        {"id": 2, "content": "<|fr|>", "special": True},
+    ]
+    vocabulary: dict[str, int] = {}
+    data = {"model": {"vocab": vocabulary}, "added_tokens": added}
+    _ = tokenizer.write_text(json.dumps(data), encoding="utf-8")
 
     _check_model_bundle()
 
-    del vocabulary["<|fr|>"]
-    _ = tokenizer.write_text(json.dumps({"model": model}), encoding="utf-8")
+    _ = added.pop()
+    _ = tokenizer.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="Whisper tokenizer has no language token for: fr"):
         _check_model_bundle()
 

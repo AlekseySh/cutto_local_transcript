@@ -9,7 +9,7 @@ from packaging.requirements import Requirement
 
 _ROOT = Path(__file__).resolve().parents[1]
 _PACKAGE = "cutto_local_transcript"
-_PUBLIC_RUNTIME = frozenset({"numpy", "onnxruntime", "tokenizers", "transformers"})
+_PUBLIC_RUNTIME = frozenset({"numpy", "onnxruntime"})
 _CUTTO_CONFIG_PARTS = frozenset({".cutto", "transcription-provider.json"})
 
 
@@ -27,6 +27,7 @@ def test_package_declares_only_public_runtime_dependencies() -> None:
 
     lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
     locked_packages = cast("list[dict[str, object]]", lock["package"])
+    assert {"tokenizers", "transformers"}.isdisjoint(package["name"] for package in locked_packages)
     for package in locked_packages:
         expected_source = (
             {"editable": "."}

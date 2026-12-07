@@ -28,6 +28,15 @@ class LocalSpeech:
 
 
 @dataclass(frozen=True)
+class Whisper:
+    FFT: int = 400
+    HOP: int = 160
+    MELS: int = 128
+    WINDOW_SECONDS: int = 30
+    END_OF_TEXT: str = "<|endoftext|>"
+
+
+@dataclass(frozen=True)
 class Nemotron:
     HOP: int = 160
     FFT: int = 512

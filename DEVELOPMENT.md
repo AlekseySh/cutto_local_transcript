@@ -22,6 +22,17 @@ Run `cutto-transcribe self-test` with the released samples on each supported
 platform when checking an installation. To test another audio file, use
 `make smoke AUDIO=.local/clip.flac LANGUAGE=ru` with a language listed by `info`.
 
+The default Whisper regression tests use synthetic inputs and frozen reference values.
+To repeat the full comparison with the previous extractor and tokenizer, install the
+reference dependencies in an isolated uv run. With `CUTTO_LOCAL_MODELS` pointing to the
+pinned bundle, this also compares decoding with its installed vocabulary.
+
+```sh
+make test \
+  CHECK_RUN="uv run --locked --with tokenizers==0.21.4 --with transformers==4.52.3" \
+  PYTEST_ARGS=tests/test_whisper_parity.py PYTEST_WORKERS=0
+```
+
 Keep model files, credentials, working recordings, annotations, transcripts and
 measurements out of Git. Use `.local/` for local working data and synthetic
 examples for tracked tests.

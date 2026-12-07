@@ -15,7 +15,7 @@ import pytest
 from cutto_local_transcript import recognize as recognition
 from cutto_local_transcript import transcriber as pipeline
 from cutto_local_transcript.audio import AudioChunk, AudioSource
-from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles
+from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles, Whisper
 from cutto_local_transcript.native import load_native_alignment
 from cutto_local_transcript.recognize import (
     Segment,
@@ -55,29 +55,23 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    vocabulary = {
-        "hello": 0,
-        "<|endoftext|>": 1,
-        "<|startoftranscript|>": 2,
-        "<|fr|>": 3,
-        "<|transcribe|>": 4,
-        "<|notimestamps|>": 5,
+    data = {
+        "model": {"vocab": {"hello": 0}},
+        "added_tokens": [
+            {"content": content, "id": token, "special": True}
+            for token, content in enumerate(
+                (
+                    Whisper.END_OF_TEXT,
+                    "<|startoftranscript|>",
+                    "<|fr|>",
+                    "<|transcribe|>",
+                    "<|notimestamps|>",
+                ),
+                start=1,
+            )
+        ],
     }
-    decode = Mock(return_value="hello")
-    tokenizer = SimpleNamespace(
-        get_vocab=lambda: vocabulary,
-        get_vocab_size=lambda: len(vocabulary),
-        decode=decode,
-    )
-    features = SimpleNamespace(input_features=np.zeros((1, 1, 1), dtype=np.float32))
-    monkeypatch.setattr(
-        recognition, "Tokenizer", SimpleNamespace(from_file=Mock(return_value=tokenizer))
-    )
-    monkeypatch.setattr(
-        recognition,
-        "WhisperFeatureExtractor",
-        SimpleNamespace(from_pretrained=Mock(return_value=Mock(return_value=features))),
-    )
+    _ = (tmp_path / LocalSpeechFiles.TOKENIZER).write_text(json.dumps(data), encoding="utf-8")
     _ = (tmp_path / LocalSpeechFiles.SUPPRESSION).write_text(
         '{"suppress_tokens": [], "suppress_blank": []}', encoding="utf-8"
     )
@@ -121,7 +115,6 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
                 supported_languages=("fr",),
                 forced_language=forced_language,
             )
-        decode.assert_not_called()
         report_position.assert_called_once_with(0)
     else:
         assert recognition.recognize(
@@ -137,7 +130,6 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
             "fr",
         )
         assert next(sequences, None) is None
-        decode.assert_called_once_with([0], skip_special_tokens=True)
         assert report_position.call_args_list == [
             call(0),
             call(rate),

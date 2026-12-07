@@ -103,7 +103,7 @@ def test_installed_info_matches_v2_and_is_independent_of_model_location(tmp_path
 def test_info_does_not_import_compute_runtime(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for module in ("numpy", "onnxruntime", "tokenizers", "transformers"):
+    for module in ("numpy", "onnxruntime"):
         _ = (tmp_path / f"{module}.py").write_text(
             f"raise AssertionError('identity command imported {module}')\n", encoding="utf-8"
         )
@@ -131,15 +131,12 @@ def test_cli_configures_offline_runtime_before_onnx_import(
         """import os
 
 assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
-assert os.environ["HF_HUB_OFFLINE"] == "1"
-assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1"
 raise ImportError("offline settings were applied before ONNX Runtime import")
 """,
         encoding="utf-8",
     )
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
-    for name in ("ORT_DISABLE_TELEMETRY", "HF_HUB_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
-        monkeypatch.setenv(name, "0")
+    monkeypatch.setenv("ORT_DISABLE_TELEMETRY", "0")
 
     arguments: tuple[str | Path, ...] = ()
     if command == "transcribe":

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib
-import importlib.metadata
 import subprocess
 import sys
 from typing import TYPE_CHECKING, Protocol, cast
@@ -30,10 +29,7 @@ def _check_python_runtime() -> None:
     module = importlib.import_module("onnxruntime")
     onnxruntime = cast("_OnnxRuntime", cast("object", module))
 
-    for module in ("numpy", "tokenizers"):
-        _ = importlib.import_module(module)
-    # Transformers reports missing training backends from its top-level import.
-    _ = importlib.metadata.version("transformers")
+    _ = importlib.import_module("numpy")
     match _CPU_PROVIDER in onnxruntime.get_available_providers():
         case True:
             return
@@ -63,14 +59,13 @@ def _check_native() -> None:
 
 
 def _check_model_bundle() -> None:
-    from tokenizers import Tokenizer  # noqa: PLC0415 - configure first
+    from cutto_local_transcript.whisper import WhisperTokenizer  # noqa: PLC0415 - configure first
 
     root = model_root()
     verify_model_bundle(root)
-    tokenizer = Tokenizer.from_file(
-        str(root / LocalSpeechFiles.WHISPER_DIRECTORY / LocalSpeechFiles.TOKENIZER)
-    )
-    vocabulary = tokenizer.get_vocab()
+    vocabulary = WhisperTokenizer(
+        root / LocalSpeechFiles.WHISPER_DIRECTORY / LocalSpeechFiles.TOKENIZER
+    ).vocabulary
     missing = [
         language
         for language in alignment_languages(model_manifest())

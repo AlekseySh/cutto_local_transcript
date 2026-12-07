@@ -6,14 +6,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
 import numpy as np
-from tokenizers import Tokenizer
-from transformers import WhisperFeatureExtractor
 
-from cutto_local_transcript.const import WHISPER_LANGUAGE_CODE, LocalSpeech, LocalSpeechFiles
+from cutto_local_transcript.const import (
+    WHISPER_LANGUAGE_CODE,
+    LocalSpeech,
+    LocalSpeechFiles,
+    Whisper,
+)
 from cutto_local_transcript.onnx import load_session
+from cutto_local_transcript.whisper import WhisperFeatures, WhisperTokenizer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -49,26 +53,22 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
         report_position(audio.samples)
         return (), "und"
 
-    tokenizer = Tokenizer.from_file(str(directory / LocalSpeechFiles.TOKENIZER))
-    extractor = WhisperFeatureExtractor.from_pretrained(str(directory), local_files_only=True)
+    tokenizer = WhisperTokenizer(directory / LocalSpeechFiles.TOKENIZER)
+    extractor = WhisperFeatures()
     model = load_session(directory / LocalSpeechFiles.MODEL, threads=threads)
     suppression = cast(
         "_Suppression", json.loads((directory / LocalSpeechFiles.SUPPRESSION).read_bytes())
     )
-    vocabulary = tokenizer.get_vocab()
+    vocabulary = tokenizer.vocabulary
     sampled: dict[AudioChunk, NDArray[np.float32]] = {}
 
     def features_for(chunk: AudioChunk) -> NDArray[np.float32]:
-        return extractor(
-            audio.read(chunk.start, chunk.end),
-            sampling_rate=LocalSpeech.SAMPLE_RATE,
-            return_tensors="np",
-        ).input_features
+        return extractor.extract(audio.read(chunk.start, chunk.end))
 
     def detect(chunk: AudioChunk) -> str:
         features = features_for(chunk)
         sampled[chunk] = features
-        return _detect_language(model, tokenizer, features)
+        return _detect_language(model, vocabulary, features)
 
     language = forced_language
     if language is None:
@@ -83,10 +83,10 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
             "<|notimestamps|>",
         )
     ]
-    end_token = vocabulary["<|endoftext|>"]
-    vocabulary_mask = np.ones(tokenizer.get_vocab_size(), dtype=np.int32)
+    end_token = vocabulary[Whisper.END_OF_TEXT]
+    vocabulary_mask = np.ones(len(vocabulary), dtype=np.int32)
     vocabulary_mask[suppression["suppress_tokens"]] = 0
-    prefix_mask = np.ones((1, tokenizer.get_vocab_size()), dtype=np.int32)
+    prefix_mask = np.ones((1, len(vocabulary)), dtype=np.int32)
     prefix_mask[:, suppression["suppress_blank"]] = 0
     segments: list[Segment] = []
     report_position(0)
@@ -110,7 +110,11 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
 
 
 def _decode(
-    tokenizer: Tokenizer, sequence: list[int], prompt_size: int, end_token: int, chunk: AudioChunk
+    tokenizer: WhisperTokenizer,
+    sequence: list[int],
+    prompt_size: int,
+    end_token: int,
+    chunk: AudioChunk,
 ) -> str:
     generated = sequence[prompt_size:]
     match end_token in generated:
@@ -126,9 +130,7 @@ def _decode(
             raise ValueError(message)
         case False:
             stop = len(generated)
-    return tokenizer.decode(
-        [token for token in generated[:stop] if token < end_token], skip_special_tokens=True
-    )
+    return tokenizer.decode(generated[:stop])
 
 
 def _generate(  # noqa: PLR0913 - Whisper beam-search inputs
@@ -184,9 +186,8 @@ def _select_language(detections: Iterable[str], supported_languages: Sequence[st
 
 
 def _detect_language(
-    model: InferenceSession, tokenizer: Tokenizer, features: NDArray[np.float32]
+    model: InferenceSession, vocabulary: Mapping[str, int], features: NDArray[np.float32]
 ) -> str:
-    vocabulary = tokenizer.get_vocab()
     languages = {
         token: spelling[2:-2]
         for spelling, token in vocabulary.items()
@@ -194,13 +195,13 @@ def _detect_language(
         and spelling.endswith("|>")
         and WHISPER_LANGUAGE_CODE.fullmatch(spelling[2:-2])
     }
-    prefix_mask = np.zeros((1, tokenizer.get_vocab_size()), np.int32)
+    prefix_mask = np.zeros((1, len(vocabulary)), np.int32)
     prefix_mask[:, list(languages)] = 1
     sequence = _generate(
         model,
         features,
         [vocabulary["<|startoftranscript|>"]],
-        np.ones(tokenizer.get_vocab_size(), np.int32),
+        np.ones(len(vocabulary), np.int32),
         prefix_mask,
         length=LocalSpeech.LANGUAGE_TOKENS,
         beams=1,
