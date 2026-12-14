@@ -23,8 +23,10 @@ Timestamps use the input file's clock. The transcriber covers the whole input in
 contiguous windows and detects one primary language per file. Use separate
 inputs for speech in different languages. Digital silence and results with no
 recognized words produce an empty transcript with language `und`.
+The result includes the time ranges of decoder limits and suspected text loops.
+Processing continues after a decoder limit.
 
-See the [v2 CLI and JSON reference](docs/transcription/README.md) for command,
+See the [v3 CLI and JSON reference](docs/transcription/README.md) for command,
 output and progress details. See [Development](DEVELOPMENT.md) for contributor
 checks and the [scorer](docs/transcription/scoring.md) for transcript comparison.
 

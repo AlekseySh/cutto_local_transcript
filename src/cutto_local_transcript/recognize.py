@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -24,6 +26,9 @@ if TYPE_CHECKING:
     from onnxruntime import InferenceSession
 
     from cutto_local_transcript.audio import AudioChunk, AudioSource
+    from cutto_local_transcript.transcript import TranscriptionIssue, TranscriptionIssueType
+
+_MIN_LOOP_COPIES = 10
 
 
 class _Suppression(TypedDict):
@@ -46,12 +51,12 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
     report_position: Callable[[int], None],
     supported_languages: Sequence[str],
     forced_language: str | None = None,
-) -> tuple[tuple[Segment, ...], str]:
+) -> tuple[tuple[Segment, ...], str, list[TranscriptionIssue]]:
     zero = {chunk for chunk in chunks if not np.any(audio.read(chunk.start, chunk.end))}
     if len(zero) == len(chunks):
         report_position(0)
         report_position(audio.samples)
-        return (), "und"
+        return (), "und", []
 
     tokenizer = WhisperTokenizer(directory / LocalSpeechFiles.TOKENIZER)
     extractor = WhisperFeatures()
@@ -89,8 +94,12 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
     prefix_mask = np.ones((1, len(vocabulary)), dtype=np.int32)
     prefix_mask[:, suppression["suppress_blank"]] = 0
     segments: list[Segment] = []
+    issues: list[TranscriptionIssue] = []
     report_position(0)
     for chunk in chunks:
+        if chunk in zero:
+            report_position(chunk.end)
+            continue
         features = sampled.pop(chunk, None)
         if features is None:
             features = features_for(chunk)
@@ -103,10 +112,13 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
             length=LocalSpeech.MAX_TOKENS,
             beams=LocalSpeech.BEAMS,
         )
-        text = "" if chunk in zero else _decode(tokenizer, sequence, len(prompt), end_token, chunk)
-        segments.append(Segment(chunk, " ".join(text.split())))
+        text, issue = _decode(tokenizer, sequence, len(prompt), end_token, chunk)
+        if text:
+            segments.append(Segment(chunk, text))
+        if issue is not None:
+            issues.append(issue)
         report_position(chunk.end)
-    return tuple(segments), language
+    return tuple(segments), language, issues
 
 
 def _decode(
@@ -115,22 +127,48 @@ def _decode(
     prompt_size: int,
     end_token: int,
     chunk: AudioChunk,
-) -> str:
+) -> tuple[str, TranscriptionIssue | None]:
     generated = sequence[prompt_size:]
-    match end_token in generated:
-        case True:
-            stop = generated.index(end_token)
-        case False if len(sequence) >= LocalSpeech.MAX_TOKENS:
-            first = chunk.start / LocalSpeech.SAMPLE_RATE
-            last = chunk.end / LocalSpeech.SAMPLE_RATE
-            message = (
-                f"Local speech recognition reached the {LocalSpeech.MAX_TOKENS}-token limit "
-                f"without an end token in the segment from {first:.2f} to {last:.2f} s."
-            )
-            raise ValueError(message)
-        case False:
-            stop = len(generated)
-    return tokenizer.decode(generated[:stop])
+    completed = end_token in generated
+    if not completed and len(sequence) >= LocalSpeech.MAX_TOKENS:
+        return "", _issue(
+            chunk, "decoder_limit", "Whisper reached its token limit without an end token."
+        )
+
+    stop = generated.index(end_token) if completed else len(generated)
+    text = " ".join(tokenizer.decode(generated[:stop]).split())
+    copies = _repeat_count(text) if completed else 0
+    if copies >= _MIN_LOOP_COPIES:
+        return text, _issue(
+            chunk, "suspected_loop", f"Whisper repeated a word or phrase {copies} times in a row."
+        )
+    return text, None
+
+
+def _repeat_count(text: str) -> int:
+    normalized = unicodedata.normalize("NFC", text)
+    words = [
+        match[0].casefold().replace("\u0451", "\u0435")
+        for match in re.finditer(r"[^\W_]+", normalized)
+    ]
+    best = 0
+    for width in range(1, len(words) // _MIN_LOOP_COPIES + 1):
+        consecutive = longest = 0
+        # Matching words one phrase apart establish one period across the run.
+        for left, right in zip(words, words[width:], strict=False):
+            consecutive = consecutive + 1 if left == right else 0
+            longest = max(longest, consecutive)
+        best = max(best, 1 + longest // width)
+    return best
+
+
+def _issue(chunk: AudioChunk, kind: TranscriptionIssueType, description: str) -> TranscriptionIssue:
+    return {
+        "start_sec": chunk.start / LocalSpeech.SAMPLE_RATE,
+        "end_sec": chunk.end / LocalSpeech.SAMPLE_RATE,
+        "type": kind,
+        "description": description,
+    }
 
 
 def _generate(  # noqa: PLR0913 - Whisper beam-search inputs

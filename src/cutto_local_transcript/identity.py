@@ -9,11 +9,11 @@ DISTRIBUTION = "cutto-local-transcript"
 MODULE_ID = "com.cutto.local-transcript"
 MODEL_ID = "whisper-large-v3-turbo-fp32-beam5-nemotron"
 # Bump when effective transcription settings or algorithms change.
-ALGORITHM_VERSION = 5
+ALGORITHM_VERSION = 6
 
 
 class ProviderInfo(TypedDict):
-    protocol_version: Literal[2]
+    protocol_version: Literal[3]
     module_id: str
     module_version: str
     model_id: str
@@ -35,7 +35,7 @@ def provider_info() -> ProviderInfo:
     }
     cache_identity = hashlib.sha256(json.dumps(compatibility, sort_keys=True).encode()).hexdigest()
     return {
-        "protocol_version": 2,
+        "protocol_version": 3,
         "module_id": MODULE_ID,
         "module_version": version(DISTRIBUTION),
         "model_id": MODEL_ID,

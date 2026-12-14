@@ -31,6 +31,7 @@ class _SmokeTranscript(TypedDict):
     language: str
     words: list[_Interval]
     sound_events: NotRequired[list[_Interval]]
+    transcription_issues: list[_Interval]
 
 
 def _entrypoint() -> Path:
@@ -88,7 +89,7 @@ def test_transcribe_cli_forwards_requested_language(
     assert cli.main() == 0
 
 
-def test_installed_info_matches_v2_and_is_independent_of_model_location(tmp_path: Path) -> None:
+def test_installed_info_matches_v3_and_is_independent_of_model_location(tmp_path: Path) -> None:
     first = _run_cli("info", model_root=tmp_path / "missing models")
     second = _run_cli("info", model_root=tmp_path / "другая папка")
     assert first.returncode == second.returncode == 0
@@ -286,7 +287,11 @@ def test_installed_transcription_smoke(mode: str) -> None:
     assert transcript["provider"] == provider
     assert transcript["language"] == language
     assert transcript["words"], "The speech fixture yielded an empty transcript"
-    for intervals in (transcript["words"], transcript.get("sound_events", [])):
+    for intervals in (
+        transcript["words"],
+        transcript.get("sound_events", []),
+        transcript["transcription_issues"],
+    ):
         previous_start = 0.0
         for interval in intervals:
             start, end = interval["start_sec"], interval["end_sec"]

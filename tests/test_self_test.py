@@ -14,6 +14,7 @@ def _transcript() -> Transcript:
     return {
         "provider": provider_info(),
         "language": "ru",
+        "transcription_issues": [],
         "words": [
             {"text": "Ежик,", "start_sec": 0.2, "end_sec": 0.4, "speaker_id": "speaker"},
             {"text": "вернись!", "start_sec": 0.5, "end_sec": 0.8},
@@ -23,6 +24,21 @@ def _transcript() -> Transcript:
 
 def test_self_test_accepts_text_with_punctuation_and_case_differences() -> None:
     assert not fixture_failures(_transcript(), language="ru", reference="ёжик вернись", duration=1)
+
+
+def test_self_test_rejects_recognition_issues_when_text_matches() -> None:
+    transcript = _transcript()
+    transcript["transcription_issues"] = [
+        {
+            "start_sec": 0,
+            "end_sec": 1,
+            "type": "suspected_loop",
+            "description": "10 consecutive copies.",
+        }
+    ]
+    assert fixture_failures(transcript, language="ru", reference="ёжик вернись", duration=1) == [
+        "transcript contains transcription issues"
+    ]
 
 
 def test_self_test_accepts_a_word_ending_at_the_last_sample(tmp_path: Path) -> None:

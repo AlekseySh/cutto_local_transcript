@@ -1,15 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CUTTO transcription CLI v2 transcript",
+  "title": "CUTTO transcription CLI v3 transcript",
   "type": "object",
   "additionalProperties": false,
-  "required": ["provider", "language", "words"],
+  "required": ["provider", "language", "words", "transcription_issues"],
   "properties": {
     "provider": {"$ref": "info.schema.json"},
     "language": {"$ref": "info.schema.json#/$defs/language"},
     "language_confidence": {"$ref": "#/$defs/confidence"},
     "words": {"type": "array", "items": {"$ref": "#/$defs/word"}},
-    "sound_events": {"type": "array", "items": {"$ref": "#/$defs/sound_event"}}
+    "sound_events": {"type": "array", "items": {"$ref": "#/$defs/sound_event"}},
+    "transcription_issues": {"type": "array", "items": {"$ref": "#/$defs/transcription_issue"}}
   },
   "$defs": {
     "text": {"type": "string", "pattern": "\\S"},
@@ -38,6 +39,17 @@
         "text": {"$ref": "#/$defs/text"},
         "start_sec": {"$ref": "#/$defs/start_sec"},
         "end_sec": {"$ref": "#/$defs/end_sec"}
+      }
+    },
+    "transcription_issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_sec", "end_sec", "type", "description"],
+      "properties": {
+        "start_sec": {"$ref": "#/$defs/start_sec"},
+        "end_sec": {"$ref": "#/$defs/end_sec"},
+        "type": {"enum": ["decoder_limit", "suspected_loop"]},
+        "description": {"$ref": "#/$defs/text"}
       }
     }
   }

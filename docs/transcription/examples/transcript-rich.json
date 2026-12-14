@@ -1,10 +1,10 @@
 {
   "provider": {
-    "protocol_version": 2,
+    "protocol_version": 3,
     "module_id": "example.transcriber",
     "module_version": "0.4.0",
     "model_id": "example-medium",
-    "cache_identity": "weights-v2-decoder-v1",
+    "cache_identity": "weights-v2-decoder-v2",
     "supported_languages": ["en", "ru"]
   },
   "language": "en",
@@ -36,5 +36,19 @@
   ],
   "sound_events": [
     {"text": "laughter", "start_sec": 2.85, "end_sec": 3.2}
+  ],
+  "transcription_issues": [
+    {
+      "start_sec": 0,
+      "end_sec": 25.0,
+      "type": "suspected_loop",
+      "description": "Whisper repeated a word or phrase 12 times in a row."
+    },
+    {
+      "start_sec": 25.0,
+      "end_sec": 50.0,
+      "type": "decoder_limit",
+      "description": "Whisper reached its token limit without an end token."
+    }
   ]
 }

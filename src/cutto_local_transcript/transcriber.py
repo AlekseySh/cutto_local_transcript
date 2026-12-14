@@ -69,7 +69,12 @@ def transcribe(
         if not chunks:
             if progress is not None:
                 progress({"phase": "finalizing"})
-            return {"provider": provider, "language": "und", "words": []}
+            return {
+                "provider": provider,
+                "language": "und",
+                "words": [],
+                "transcription_issues": [],
+            }
 
         total_seconds = audio.samples / LocalSpeech.SAMPLE_RATE
 
@@ -83,7 +88,7 @@ def transcribe(
                     }
                 )
 
-        segments, language = recognize(
+        segments, language, issues = recognize(
             audio,
             chunks,
             models / LocalSpeechFiles.WHISPER_DIRECTORY,
@@ -95,20 +100,26 @@ def transcribe(
         if progress is not None:
             progress({"phase": "finalizing"})
 
-        if not segments:
-            return {"provider": provider, "language": "und", "words": []}
-        words = _align(
-            audio,
-            segments,
-            language,
-            models / LocalSpeechFiles.ALIGNMENT_DIRECTORY / language,
-            threads,
+        words = (
+            _align(
+                audio,
+                segments,
+                language,
+                models / LocalSpeechFiles.ALIGNMENT_DIRECTORY / language,
+                threads,
+            )
+            if segments
+            else []
         )
-        if not words:
-            return {"provider": provider, "language": "und", "words": []}
-        turns = diarize(audio, models / LocalSpeechFiles.DIARIZATION_DIRECTORY, threads)
-        _assign_speakers(words, turns)
-        return {"provider": provider, "language": language, "words": words}
+        if words:
+            turns = diarize(audio, models / LocalSpeechFiles.DIARIZATION_DIRECTORY, threads)
+            _assign_speakers(words, turns)
+        return {
+            "provider": provider,
+            "language": language if words else "und",
+            "words": words,
+            "transcription_issues": issues,
+        }
 
 
 def _align(

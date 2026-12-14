@@ -31,6 +31,8 @@ def fixture_failures(
     transcript: Transcript, *, language: str, reference: str, duration: float
 ) -> list[str]:
     failures: list[str] = []
+    if transcript["transcription_issues"]:
+        failures.append("transcript contains transcription issues")
     if transcript["language"] != language:
         failures.append(f"expected language {language}, got {transcript['language']}")
     words = transcript["words"]

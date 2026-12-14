@@ -1,6 +1,6 @@
-# Transcription CLI v2
+# Transcription CLI v3
 
-The v2 interface consists of the following commands and their JSON formats.
+The v3 interface consists of the following commands and their JSON formats.
 Paths can contain spaces and Unicode. Pass each path as one argument.
 
 ```text
@@ -51,7 +51,7 @@ transcript after the command exits successfully.
 
 | Field | Meaning |
 | --- | --- |
-| `protocol_version` | CLI and JSON contract version, `2` for this reference. |
+| `protocol_version` | CLI and JSON contract version, `3` for this reference. |
 | `module_id` | Stable identifier of the module across releases and installations. |
 | `module_version` | Module release version. |
 | `model_id` | Effective model identifier for display. |
@@ -76,8 +76,8 @@ The input is mono 16 kHz FLAC. Time zero is the first decoded sample. The module
 processes the complete file, including its pauses. Timestamps are finite seconds
 on the input's clock. Each interval satisfies
 `0 <= start_sec < end_sec <= decoded duration`. Words and sound events are each
-sorted by nondecreasing start time. Intervals may overlap. Silence has no word
-entries.
+sorted by nondecreasing start time. Intervals may overlap. Digital silence
+is skipped by recognition and produces neither words nor issues.
 
 If the acoustic alignment lacks evidence for a recognition segment, the
 module retries with normalized audio. It can omit an unsupported segment and
@@ -93,9 +93,10 @@ Without a unique placement, the module keeps the interval and sets
 
 ## Transcript JSON
 
-The required fields are `provider`, `language` and `words`. A language code
-contains two or three ASCII letters and may have an optional four-letter script
-and a two-letter or three-digit region, joined by hyphens. Examples include
+The required fields are `provider`, `language`, `words` and
+`transcription_issues`. A language code contains two or three ASCII letters
+and may have an optional four-letter script and a two-letter or three-digit
+region, joined by hyphens. Examples include
 `en`, `pt-BR` and `zh-Hant-TW`. When the transcript contains words, `language`
 reports the detected or requested code from `provider.supported_languages`.
 With an empty `words` array, the module returns the reserved code `und`.
@@ -111,6 +112,21 @@ Omission indicates unknown confidence. Optional word `speaker_id` labels are
 local to the result. An optional true `end_doubtful` flags an uncertain end with
 a valid interval. Optional `sound_events` contains timed audible events with
 `text`, `start_sec` and `end_sec`.
+
+The `transcription_issues` array lists affected recognition windows in
+nondecreasing start time, using the same input clock and interval bounds as
+words. It is empty when no issues are reported. Each issue contains
+`start_sec`, `end_sec`, `type` and a nonblank `description`. Exactly one
+issue is reported for each affected window. Its interval covers the entire
+window.
+
+| Type | Meaning |
+| --- | --- |
+| `decoder_limit` | Whisper reached its token limit without an end token. The window contributes no words and transcription continues with subsequent windows. |
+| `suspected_loop` | Whisper completed a window with at least 10 consecutive copies of a word or phrase before alignment. The comparison extracts Unicode alphanumeric runs after NFC normalization, then casefolds each run and treats ё and е alike. The description includes the repeat count. The text goes through ordinary alignment and may contain genuine repetitions. |
+
+Issues are preserved when alignment produces no words or every window fails.
+Other processing failures still produce a nonzero exit.
 
 - [Example `info` output](examples/info.json)
 - [Minimal transcript](examples/transcript-minimal.json)

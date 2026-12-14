@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CUTTO transcription CLI v2 provider information",
+  "title": "CUTTO transcription CLI v3 provider information",
   "type": "object",
   "additionalProperties": false,
   "required": ["protocol_version", "module_id", "module_version", "model_id", "cache_identity", "supported_languages"],
   "properties": {
-    "protocol_version": {"type": "integer", "const": 2},
+    "protocol_version": {"type": "integer", "const": 3},
     "module_id": {"$ref": "#/$defs/nonblank"},
     "module_version": {"$ref": "#/$defs/nonblank"},
     "model_id": {"$ref": "#/$defs/nonblank"},

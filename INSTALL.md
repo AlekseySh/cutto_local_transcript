@@ -102,7 +102,8 @@ size and SHA-256 of each download before replacing the corresponding file.
 Run it again to continue after a failed download or repair missing or
 corrupt files. `doctor` checks the complete bundle, the CPU runtime, both FFmpeg
 tools and the packaged native alignment helper. `info` prints the module,
-model and cache identities as JSON. The v0.2.2 release uses [CLI protocol v2](docs/transcription/README.md).
+model and cache identities as JSON. The v0.2.2 release uses
+[CLI protocol v2](https://github.com/AlekseySh/cutto_local_transcript/blob/v0.2.2/docs/transcription/README.md).
 It reports supported languages and accepts an explicit language for transcription.
 For use with CUTTO, the first supported application release is CUTTO 0.7.1.
 You can reuse the existing model bundle.

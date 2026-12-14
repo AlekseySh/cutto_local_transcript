@@ -6,7 +6,7 @@ import sys
 from contextlib import nullcontext
 from io import BytesIO
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock, call
 
 import numpy as np
@@ -19,6 +19,7 @@ from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles, Whisper
 from cutto_local_transcript.native import load_native_alignment
 from cutto_local_transcript.recognize import (
     Segment,
+    _decode,  # pyright: ignore[reportPrivateUsage]
     _language_samples,  # pyright: ignore[reportPrivateUsage]
     _select_language,  # pyright: ignore[reportPrivateUsage]
 )
@@ -35,7 +36,8 @@ if TYPE_CHECKING:
 
     from cutto_local_transcript.native import AlignedWord
     from cutto_local_transcript.transcriber import ProgressEvent
-    from cutto_local_transcript.transcript import Word
+    from cutto_local_transcript.transcript import TranscriptionIssue, Word
+    from cutto_local_transcript.whisper import WhisperTokenizer
 
 
 @pytest.mark.parametrize(
@@ -47,7 +49,7 @@ if TYPE_CHECKING:
     ],
 )
 @pytest.mark.parametrize("forced_language", [None, "fr"], ids=["detect", "force"])
-def test_recognition_rejects_only_saturated_segments_without_eos(
+def test_recognition_continues_after_adjacent_windows_without_eos(
     length: int,
     forced_language: str | None,
     *,
@@ -81,14 +83,14 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     if eos:
         generated[1:] = [1] * (len(generated) - 1)
     detection = [2, 3, *([0] * (LocalSpeech.LANGUAGE_TOKENS - 2))]
-    votes = (np.array([[detection]], dtype=np.int32),) if forced_language is None else ()
-    # The silent window participates in decoding, but has no language vote.
+    votes = (np.array([[detection]], dtype=np.int32),) * 2 if forced_language is None else ()
+    # Digital silence is skipped for language detection and decoding.
     sequences = iter(
         (
             *votes,
             np.array([[prompt + generated]], dtype=np.int32),
-            np.array([[[*prompt, 0, 1]]], dtype=np.int32),
             np.zeros((1, 1, LocalSpeech.MAX_TOKENS), dtype=np.int32),
+            np.array([[[*prompt, 0, 1]]], dtype=np.int32),
         )
     )
 
@@ -99,43 +101,69 @@ def test_recognition_rejects_only_saturated_segments_without_eos(
     monkeypatch.setattr(recognition, "load_session", Mock(return_value=model))
 
     rate = LocalSpeech.SAMPLE_RATE
-    pcm = np.zeros(3 * rate, dtype="<f4")
-    pcm[:rate] = 1e-8
+    pcm = np.ones(4 * rate, dtype="<f4")
+    pcm[2 * rate : 3 * rate] = 0
     audio = AudioSource(BytesIO(pcm.tobytes()))
-    chunks = (AudioChunk(0, rate), AudioChunk(rate, 2 * rate), AudioChunk(2 * rate, 3 * rate))
+    chunks = tuple(AudioChunk(i * rate, (i + 1) * rate) for i in range(4))
     report_position = Mock()
-    if length == LocalSpeech.MAX_TOKENS and not eos:
-        with pytest.raises(ValueError, match="token limit without an end token"):
-            _ = recognition.recognize(
-                audio,
-                chunks,
-                tmp_path,
-                1,
-                report_position=report_position,
-                supported_languages=("fr",),
-                forced_language=forced_language,
-            )
-        report_position.assert_called_once_with(0)
+    segments, language, issues = recognition.recognize(
+        audio,
+        chunks,
+        tmp_path,
+        1,
+        report_position=report_position,
+        supported_languages=("fr",),
+        forced_language=forced_language,
+    )
+
+    first_failed = length == LocalSpeech.MAX_TOKENS and not eos
+    expected_segments = (Segment(chunks[3], "hello"),)
+    expected_bounds = [(1.0, 2.0)]
+    if first_failed:
+        expected_bounds.insert(0, (0.0, 1.0))
     else:
-        assert recognition.recognize(
-            audio,
-            chunks,
-            tmp_path,
-            1,
-            report_position=report_position,
-            supported_languages=("fr",),
-            forced_language=forced_language,
-        ) == (
-            (Segment(chunks[0], "hello"), Segment(chunks[1], ""), Segment(chunks[2], "")),
-            "fr",
-        )
-        assert next(sequences, None) is None
-        assert report_position.call_args_list == [
-            call(0),
-            call(rate),
-            call(2 * rate),
-            call(3 * rate),
-        ]
+        expected_segments = Segment(chunks[0], "hello"), *expected_segments
+    assert segments == expected_segments
+    assert language == "fr"
+    assert [(issue["start_sec"], issue["end_sec"]) for issue in issues] == expected_bounds
+    assert all(issue["type"] == "decoder_limit" and issue["description"] for issue in issues)
+    assert next(sequences, None) is None
+    assert report_position.call_args_list == [call(i * rate) for i in range(5)]
+
+
+@pytest.mark.parametrize(
+    ("answer", "eos", "copies"),
+    [
+        pytest.param("GO, go! " * 5, True, 10, id="word"),
+        pytest.param(" ".join(["go"] * 9 + ["home", "go"]), True, 0, id="threshold"),
+        pytest.param("wait " * 10, False, 0, id="short-without-eos"),
+        pytest.param(
+            "prefix " + "Ёж_2 в ДОМ не шёл! еж 2 в дом не шел… " * 5 + "suffix",
+            True,
+            10,
+            id="long-unicode-phrase",
+        ),
+        pytest.param("İx i x " * 5, True, 0, id="casefold-keeps-word-boundaries"),
+        pytest.param("ёж \u0435\u0308ж " * 5, True, 10, id="canonical-equivalence"),
+        pytest.param("yes " * 11 + "well " * 12, True, 12, id="largest-count"),
+    ],
+)
+def test_decoder_warns_about_completed_repetition_and_keeps_text(
+    answer: str, copies: int, *, eos: bool
+) -> None:
+    tokenizer = cast("WhisperTokenizer", Mock(decode=Mock(return_value=answer)))
+    sequence = [0, 1, 2, 3, 4, 5] if eos else [0, 1, 2, 3, 4]
+    rate = LocalSpeech.SAMPLE_RATE
+    text, issue = _decode(tokenizer, sequence, 4, 5, AudioChunk(3 * rate, 5 * rate + rate // 2))
+
+    assert text == answer.strip()
+    if copies:
+        assert issue is not None
+        assert issue["type"] == "suspected_loop"
+        assert (issue["start_sec"], issue["end_sec"]) == (3.0, 5.5)
+        assert str(copies) in issue["description"]
+    else:
+        assert issue is None
 
 
 @pytest.mark.parametrize(
@@ -174,14 +202,14 @@ def test_progress_covers_supplied_file_before_alignment(
         report_position: Callable[[int], None],
         supported_languages: list[str],
         forced_language: str | None,
-    ) -> tuple[tuple[Segment, ...], str]:
+    ) -> tuple[tuple[Segment, ...], str, list[TranscriptionIssue]]:
         assert supported_languages == ["en", "ru"]
         assert forced_language == "ru"
         assert not events
         report_position(0)
         for chunk in chunks:
             report_position(chunk.end)
-        return tuple(Segment(chunk, "speech") for chunk in chunks), forced_language
+        return tuple(Segment(chunk, "speech") for chunk in chunks), forced_language, []
 
     def align_after_finalizing(*_args: object) -> list[Word]:
         assert events == expected
@@ -207,6 +235,59 @@ def test_progress_covers_supplied_file_before_alignment(
     else:
         align.assert_not_called()
     assert transcript["words"] == []
+    assert transcript["transcription_issues"] == []
+
+
+@pytest.mark.parametrize("outcome", ["all-failed", "unaligned", "partial"])
+def test_transcript_preserves_issues_regardless_of_alignment(
+    outcome: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rate = LocalSpeech.SAMPLE_RATE
+    audio = AudioSource(BytesIO(np.ones(2 * rate, dtype=np.float32).tobytes()))
+    monkeypatch.setattr(pipeline, "decoded_audio", Mock(return_value=nullcontext(audio)))
+    monkeypatch.setattr(pipeline, "model_root", Mock(return_value=tmp_path))
+    monkeypatch.setattr(pipeline, "verify_model_bundle", Mock())
+
+    issues: list[TranscriptionIssue] = [
+        {
+            "start_sec": 0,
+            "end_sec": 2 if outcome == "all-failed" else 1,
+            "type": "decoder_limit",
+            "description": "Decoder limit.",
+        }
+    ]
+    segments: tuple[Segment, ...] = ()
+    if outcome != "all-failed":
+        segments = (Segment(AudioChunk(rate, 2 * rate), "hello " * 10),)
+        issues.append(
+            {
+                "start_sec": 1,
+                "end_sec": 2,
+                "type": "suspected_loop",
+                "description": "10 consecutive copies.",
+            }
+        )
+    words: list[Word] = []
+    if outcome == "partial":
+        words.append({"text": "hello", "start_sec": 1.1, "end_sec": 1.2})
+    monkeypatch.setattr(pipeline, "recognize", Mock(return_value=(segments, "en", issues)))
+    align = Mock(return_value=words)
+    diarize = Mock(return_value=[])
+    monkeypatch.setattr(pipeline, "_align", align)
+    monkeypatch.setattr(pipeline, "diarize", diarize)
+
+    transcript = pipeline.transcribe(tmp_path / "source.flac", threads=1)
+
+    assert transcript["transcription_issues"] == issues
+    assert transcript["words"] == words
+    assert transcript["language"] == ("en" if words else "und")
+    if segments:
+        align.assert_called_once_with(
+            audio, segments, "en", tmp_path / LocalSpeechFiles.ALIGNMENT_DIRECTORY / "en", 1
+        )
+    else:
+        align.assert_not_called()
+    assert diarize.call_count == bool(words)
 
 
 @pytest.mark.parametrize("forced_language", [None, "ru"])
@@ -223,6 +304,7 @@ def test_zero_pcm_has_no_language_and_reports_complete_coverage(
     )
     assert transcript["language"] == "und"
     assert transcript["words"] == []
+    assert transcript["transcription_issues"] == []
     assert events == [
         {"phase": "transcribing", "processed_seconds": 0, "total_seconds": 60},
         {"phase": "transcribing", "processed_seconds": 60, "total_seconds": 60},
