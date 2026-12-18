@@ -59,17 +59,14 @@ def _run_cli(
     )
 
 
-@pytest.mark.parametrize(
-    ("arguments", "expected"),
-    [((), None), (("--language", "auto"), None), (("--language", "ru"), "ru")],
-)
+@pytest.mark.parametrize("language", ["en", "ru"])
 def test_transcribe_cli_forwards_requested_language(
-    arguments: tuple[str, ...], expected: str | None, monkeypatch: pytest.MonkeyPatch
+    language: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def transcribe(input_path: Path, output_path: Path, forced_language: str | None) -> int:
+    def transcribe(input_path: Path, output_path: Path, requested_language: str) -> int:
         assert input_path == Path("sample.flac")
         assert output_path == Path("result.json")
-        assert forced_language == expected
+        assert requested_language == language
         return 0
 
     monkeypatch.setattr(cli, "_run_transcribe", transcribe)
@@ -83,13 +80,14 @@ def test_transcribe_cli_forwards_requested_language(
             "sample.flac",
             "--output",
             "result.json",
-            *arguments,
+            "--language",
+            language,
         ],
     )
     assert cli.main() == 0
 
 
-def test_installed_info_matches_v3_and_is_independent_of_model_location(tmp_path: Path) -> None:
+def test_installed_info_matches_v4_and_is_independent_of_model_location(tmp_path: Path) -> None:
     first = _run_cli("info", model_root=tmp_path / "missing models")
     second = _run_cli("info", model_root=tmp_path / "другая папка")
     assert first.returncode == second.returncode == 0
@@ -143,7 +141,7 @@ raise ImportError("offline settings were applied before ONNX Runtime import")
     if command == "transcribe":
         source = tmp_path / "input.flac"
         source.touch()
-        arguments = ("--input", source, "--output", tmp_path / "output.json")
+        arguments = ("--input", source, "--output", tmp_path / "output.json", "--language", "en")
 
     result = _run_cli(command, *arguments, model_root=tmp_path / "missing models")
 
@@ -165,7 +163,9 @@ def test_progress_is_opt_in_and_precedes_compute_imports(
     source = tmp_path / "input.flac"
     source.touch()
 
-    result = _run_cli("transcribe", "--input", source, "--output", tmp_path / "output.json")
+    result = _run_cli(
+        "transcribe", "--input", source, "--output", tmp_path / "output.json", "--language", "en"
+    )
 
     assert result.returncode == 1
     assert not result.stdout
@@ -189,6 +189,8 @@ def test_progress_uses_utf8_even_with_a_different_stderr_encoding(
             tmp_path / "missing.flac",
             "--output",
             tmp_path / "output.json",
+            "--language",
+            "en",
         ),
         capture_output=True,
         timeout=10,
@@ -209,7 +211,9 @@ def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     _ = output.write_text("previous output", encoding="utf-8")
     root = tmp_path / "missing models"
 
-    result = _run_cli("transcribe", "--input", source, "--output", output, model_root=root)
+    result = _run_cli(
+        "transcribe", "--input", source, "--output", output, "--language", "en", model_root=root
+    )
 
     assert result.returncode == 1
     assert result.stdout == ""
@@ -219,16 +223,29 @@ def test_failed_transcription_preserves_existing_output(tmp_path: Path) -> None:
     assert set(tmp_path.iterdir()) == {source, output}
 
 
-def test_transcribe_rejects_unsupported_language_before_processing(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("language_arguments", "diagnostic"),
+    [
+        ((), "the following arguments are required: --language"),
+        (
+            ("--language", "auto"),
+            "--language: unsupported language 'auto'. Expected one of en, ru.",
+        ),
+        (("--language", "fr"), "--language: unsupported language 'fr'. Expected one of en, ru."),
+    ],
+)
+def test_transcribe_requires_supported_language_before_processing(
+    language_arguments: tuple[str, ...], diagnostic: str, tmp_path: Path
+) -> None:
     argument_error = 2
     output = tmp_path / "output.json"
     result = _run_cli(
-        "transcribe", "--input", tmp_path / "missing.flac", "--output", output, "--language", "fr"
+        "transcribe", "--input", tmp_path / "missing.flac", "--output", output, *language_arguments
     )
 
     assert result.returncode == argument_error
     assert not result.stdout
-    assert "--language: unsupported language 'fr'. Expected auto or one of en, ru." in result.stderr
+    assert diagnostic in result.stderr
     assert not output.exists()
 
 
@@ -245,8 +262,7 @@ def test_self_test_requires_an_extracted_fixture_directory(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(SMOKE_AUDIO is None, reason="run make smoke with a speech FLAC")
-@pytest.mark.parametrize("mode", ["auto", "forced"])
-def test_installed_transcription_smoke(mode: str) -> None:
+def test_installed_transcription_smoke() -> None:
     assert SMOKE_AUDIO, "Set AUDIO to a mono 16 kHz FLAC with speech"
     source = Path(SMOKE_AUDIO).resolve(strict=True)
     language = os.environ["CUTTO_SMOKE_LANGUAGE"]
@@ -266,7 +282,6 @@ def test_installed_transcription_smoke(mode: str) -> None:
 
     with TemporaryDirectory(prefix="cutto-smoke-") as directory:
         output = Path(directory) / "результат smoke.json"
-        requested = language if mode == "forced" else mode
         result = _run_cli(
             "transcribe",
             "--input",
@@ -274,7 +289,7 @@ def test_installed_transcription_smoke(mode: str) -> None:
             "--output",
             output,
             "--language",
-            requested,
+            language,
             timeout=3600,
         )
         assert result.returncode == 0, result.stderr

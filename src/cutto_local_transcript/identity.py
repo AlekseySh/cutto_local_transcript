@@ -13,7 +13,7 @@ ALGORITHM_VERSION = 6
 
 
 class ProviderInfo(TypedDict):
-    protocol_version: Literal[3]
+    protocol_version: Literal[4]
     module_id: str
     module_version: str
     model_id: str
@@ -35,7 +35,7 @@ def provider_info() -> ProviderInfo:
     }
     cache_identity = hashlib.sha256(json.dumps(compatibility, sort_keys=True).encode()).hexdigest()
     return {
-        "protocol_version": 3,
+        "protocol_version": 4,
         "module_id": MODULE_ID,
         "module_version": version(DISTRIBUTION),
         "model_id": MODEL_ID,

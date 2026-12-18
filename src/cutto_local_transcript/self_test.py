@@ -66,7 +66,17 @@ def _check_fixture(
     with TemporaryDirectory() as directory:
         output = Path(directory) / "transcript.json"
         _ = subprocess.run(  # noqa: S603 - installed CLI and local fixture paths
-            (entrypoint, "transcribe", "--input", source, "--output", output), check=True
+            (
+                entrypoint,
+                "transcribe",
+                "--input",
+                source,
+                "--output",
+                output,
+                "--language",
+                language,
+            ),
+            check=True,
         )
         transcript = cast("Transcript", json.loads(output.read_bytes()))
     failures = fixture_failures(

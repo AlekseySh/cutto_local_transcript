@@ -1,5 +1,8 @@
 # Install CUTTO Local Transcript
 
+This guide installs the published v0.3.0 release for CLI v3 hosts. For the
+current CLI v4 source tree, use the [development setup](DEVELOPMENT.md).
+
 Use macOS 14 or later on Apple silicon, or Windows x64. The inference runtime
 uses the CPU. Setup needs an internet connection and at least 5.3 GB for the
 model files, plus space for the Python environment and temporary downloads.

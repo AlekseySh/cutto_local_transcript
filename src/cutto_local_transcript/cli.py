@@ -23,22 +23,18 @@ def _emit_progress(event: ProgressEvent) -> None:
     _ = sys.stderr.buffer.flush()
 
 
-def _parse_language(value: str) -> str | None:
-    if value == "auto":
-        return None
+def _parse_language(value: str) -> str:
     supported = provider_info()["supported_languages"]
     match value in supported:
         case True:
             return value
         case False:
-            message = (
-                f"unsupported language {value!r}. Expected auto or one of {', '.join(supported)}."
-            )
+            message = f"unsupported language {value!r}. Expected one of {', '.join(supported)}."
             raise argparse.ArgumentTypeError(message)
 
 
 def _transcribe_file(
-    input_path: Path, output_path: Path, forced_language: str | None, progress: Progress | None
+    input_path: Path, output_path: Path, language: str, progress: Progress | None
 ) -> None:
     source = input_path.resolve(strict=True)
     output = output_path.absolute()
@@ -58,9 +54,7 @@ def _transcribe_file(
             mode="w", encoding="utf-8", newline="\n", dir=output.parent, delete=False
         ) as stream:
             temporary = Path(stream.name)
-            transcript = transcribe(
-                source, threads=threads, forced_language=forced_language, progress=progress
-            )
+            transcript = transcribe(source, threads=threads, language=language, progress=progress)
             json.dump(transcript, stream, ensure_ascii=False, allow_nan=False)
             _ = stream.write("\n")
         _ = temporary.replace(output)
@@ -69,12 +63,12 @@ def _transcribe_file(
             temporary.unlink(missing_ok=True)
 
 
-def _run_transcribe(input_path: Path, output_path: Path, forced_language: str | None) -> int:
+def _run_transcribe(input_path: Path, output_path: Path, language: str) -> int:
     progress = _emit_progress if os.environ.get("CUTTO_TRANSCRIPTION_PROGRESS") == "1" else None
     try:
         if progress is not None:
             progress({"phase": "preparing"})
-        _transcribe_file(input_path, output_path, forced_language, progress)
+        _transcribe_file(input_path, output_path, language, progress)
     except Exception as error:  # noqa: BLE001 - CLI boundary for native and external tool failures
         _ = sys.stderr.write(f"cutto-transcribe transcribe: {error}\n")
         return 1
@@ -97,7 +91,7 @@ def main() -> int:
     _ = transcribe.add_argument("--input", type=Path, required=True, help="mono 16 kHz FLAC file")
     _ = transcribe.add_argument("--output", type=Path, required=True, help="transcript JSON file")
     _ = transcribe.add_argument(
-        "--language", type=_parse_language, help="auto (default) or a language code listed by info"
+        "--language", type=_parse_language, required=True, help="language code listed by info"
     )
     args = parser.parse_args()
     match cast("str", args.command):
@@ -112,7 +106,7 @@ def main() -> int:
             return _run_transcribe(
                 cast("Path", args.input),
                 cast("Path", args.output),
-                cast("str | None", args.language),
+                cast("str", args.language),
             )
         case _:
             return run_doctor()

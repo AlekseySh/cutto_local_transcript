@@ -13,8 +13,6 @@ class LocalSpeech:
     PCM_CODEC: str = "pcm_f32le"
     BEAMS: int = 5
     MAX_TOKENS: int = 448
-    LANGUAGE_TOKENS: int = 8
-    LANGUAGE_SAMPLE_LIMIT: int = 3
     CHUNK_MAX_SECONDS: int = 28
     CHUNK_MIN_SECONDS: int = 24
     CHUNK_MIN_TAIL_SECONDS: int = 3

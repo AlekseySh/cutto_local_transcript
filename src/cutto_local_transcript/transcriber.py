@@ -58,7 +58,7 @@ def transcribe(
     path: Path,
     *,
     threads: int,
-    forced_language: str | None = None,
+    language: str,
     progress: Progress | None = None,
 ) -> Transcript:
     models = model_root().resolve()
@@ -88,14 +88,13 @@ def transcribe(
                     }
                 )
 
-        segments, language, issues = recognize(
+        segments, issues = recognize(
             audio,
             chunks,
             models / LocalSpeechFiles.WHISPER_DIRECTORY,
             threads,
             report_position=report_position,
-            supported_languages=provider["supported_languages"],
-            forced_language=forced_language,
+            language=language,
         )
         if progress is not None:
             progress({"phase": "finalizing"})

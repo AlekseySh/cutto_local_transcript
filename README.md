@@ -5,9 +5,11 @@ after setup and writes UTF-8 JSON with word timestamps and speaker labels.
 
 ## Install
 
-[Install, verify, repair or upgrade](INSTALL.md) on macOS 14 or later with Apple
-silicon, or on Windows x64. Setup installs CPython 3.13 and locked dependencies
-with uv and downloads the verified model bundle separately.
+The [published release installation guide](INSTALL.md) installs v0.3.0 for
+CLI v3 hosts on macOS 14 or later with Apple silicon or on Windows x64. Setup
+installs CPython 3.13 and locked dependencies with uv and downloads the verified
+model bundle separately. For testing this CLI v4 source tree with a v4 host,
+use the [development setup](DEVELOPMENT.md) and the same verified model bundle.
 
 ## Transcribe
 
@@ -16,17 +18,17 @@ run the CLI from the installed checkout.
 
 ```sh
 ffmpeg -i recording.wav -map 0:a:0 -ac 1 -ar 16000 audio.flac
-uv run --locked --no-dev cutto-transcribe transcribe --input audio.flac --output transcript.json
+uv run --locked --no-dev cutto-transcribe transcribe --input audio.flac --output transcript.json --language en
 ```
 
 Timestamps use the input file's clock. The transcriber covers the whole input in
-contiguous windows and detects one primary language per file. Use separate
-inputs for speech in different languages. Digital silence and results with no
+contiguous windows. Choose one language per file from the codes listed by
+`cutto-transcribe info`. Digital silence and results with no
 recognized words produce an empty transcript with language `und`.
 The result includes the time ranges of decoder limits and suspected text loops.
 Processing continues after a decoder limit.
 
-See the [v3 CLI and JSON reference](docs/transcription/README.md) for command,
+See the [v4 CLI and JSON reference](docs/transcription/README.md) for command,
 output and progress details. See [Development](DEVELOPMENT.md) for contributor
 checks and the [scorer](docs/transcription/scoring.md) for transcript comparison.
 

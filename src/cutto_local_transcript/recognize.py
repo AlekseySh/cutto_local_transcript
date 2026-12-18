@@ -3,23 +3,17 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
 import numpy as np
 
-from cutto_local_transcript.const import (
-    WHISPER_LANGUAGE_CODE,
-    LocalSpeech,
-    LocalSpeechFiles,
-    Whisper,
-)
+from cutto_local_transcript.const import LocalSpeech, LocalSpeechFiles, Whisper
 from cutto_local_transcript.onnx import load_session
 from cutto_local_transcript.whisper import WhisperFeatures, WhisperTokenizer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable
     from pathlib import Path
 
     from numpy.typing import NDArray
@@ -49,14 +43,13 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
     threads: int,
     *,
     report_position: Callable[[int], None],
-    supported_languages: Sequence[str],
-    forced_language: str | None = None,
-) -> tuple[tuple[Segment, ...], str, list[TranscriptionIssue]]:
+    language: str,
+) -> tuple[tuple[Segment, ...], list[TranscriptionIssue]]:
     zero = {chunk for chunk in chunks if not np.any(audio.read(chunk.start, chunk.end))}
     if len(zero) == len(chunks):
         report_position(0)
         report_position(audio.samples)
-        return (), "und", []
+        return (), []
 
     tokenizer = WhisperTokenizer(directory / LocalSpeechFiles.TOKENIZER)
     extractor = WhisperFeatures()
@@ -65,20 +58,6 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
         "_Suppression", json.loads((directory / LocalSpeechFiles.SUPPRESSION).read_bytes())
     )
     vocabulary = tokenizer.vocabulary
-    sampled: dict[AudioChunk, NDArray[np.float32]] = {}
-
-    def features_for(chunk: AudioChunk) -> NDArray[np.float32]:
-        return extractor.extract(audio.read(chunk.start, chunk.end))
-
-    def detect(chunk: AudioChunk) -> str:
-        features = features_for(chunk)
-        sampled[chunk] = features
-        return _detect_language(model, vocabulary, features)
-
-    language = forced_language
-    if language is None:
-        samples = _language_samples(tuple(chunk for chunk in chunks if chunk not in zero))
-        language = _select_language((detect(chunk) for chunk in samples), supported_languages)
     prompt = [
         vocabulary[token]
         for token in (
@@ -100,17 +79,13 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
         if chunk in zero:
             report_position(chunk.end)
             continue
-        features = sampled.pop(chunk, None)
-        if features is None:
-            features = features_for(chunk)
+        features = extractor.extract(audio.read(chunk.start, chunk.end))
         sequence = _generate(
             model,
             features,
             prompt,
             vocabulary_mask,
             prefix_mask,
-            length=LocalSpeech.MAX_TOKENS,
-            beams=LocalSpeech.BEAMS,
         )
         text, issue = _decode(tokenizer, sequence, len(prompt), end_token, chunk)
         if text:
@@ -118,7 +93,7 @@ def recognize(  # noqa: PLR0913 - recognition inputs and progress callback
         if issue is not None:
             issues.append(issue)
         report_position(chunk.end)
-    return tuple(segments), language, issues
+    return tuple(segments), issues
 
 
 def _decode(
@@ -171,21 +146,18 @@ def _issue(chunk: AudioChunk, kind: TranscriptionIssueType, description: str) ->
     }
 
 
-def _generate(  # noqa: PLR0913 - Whisper beam-search inputs
+def _generate(
     model: InferenceSession,
     features: NDArray[np.float32],
     prompt: list[int],
     vocabulary_mask: NDArray[np.int32],
     prefix_mask: NDArray[np.int32],
-    *,
-    length: int,
-    beams: int,
 ) -> list[int]:
     feeds = {
         "input_features": features,
-        "max_length": np.array([length], np.int32),
+        "max_length": np.array([LocalSpeech.MAX_TOKENS], np.int32),
         "min_length": np.array([0], np.int32),
-        "num_beams": np.array([beams], np.int32),
+        "num_beams": np.array([LocalSpeech.BEAMS], np.int32),
         "num_return_sequences": np.array([1], np.int32),
         "length_penalty": np.array([1], np.float32),
         "repetition_penalty": np.array([1], np.float32),
@@ -195,53 +167,3 @@ def _generate(  # noqa: PLR0913 - Whisper beam-search inputs
     }
     output = cast("list[NDArray[np.int32]]", model.run(["sequences"], feeds))[0]
     return [int(token) for token in output.reshape(-1)]
-
-
-def _language_samples(candidates: tuple[AudioChunk, ...]) -> tuple[AudioChunk, ...]:
-    if len(candidates) >= LocalSpeech.LANGUAGE_SAMPLE_LIMIT:
-        return candidates[len(candidates) // 2], candidates[-1], candidates[0]
-    return candidates
-
-
-def _select_language(detections: Iterable[str], supported_languages: Sequence[str]) -> str:
-    votes: Counter[str] = Counter()
-    for detection in detections:
-        votes[detection] += 1
-        if votes[detection] > LocalSpeech.LANGUAGE_SAMPLE_LIMIT // 2:
-            break
-    match votes.most_common(1):
-        case [(language, count)] if count * 2 > votes.total():
-            if language in supported_languages:
-                return language
-            message = f"Local transcription detected unsupported language {language!r}."
-        case _:
-            message = (
-                "Local transcription could not determine a dominant language. "
-                "Use audio with one primary language."
-            )
-    message = f"{message} Supported languages: {', '.join(supported_languages)}."
-    raise ValueError(message)
-
-
-def _detect_language(
-    model: InferenceSession, vocabulary: Mapping[str, int], features: NDArray[np.float32]
-) -> str:
-    languages = {
-        token: spelling[2:-2]
-        for spelling, token in vocabulary.items()
-        if spelling.startswith("<|")
-        and spelling.endswith("|>")
-        and WHISPER_LANGUAGE_CODE.fullmatch(spelling[2:-2])
-    }
-    prefix_mask = np.zeros((1, len(vocabulary)), np.int32)
-    prefix_mask[:, list(languages)] = 1
-    sequence = _generate(
-        model,
-        features,
-        [vocabulary["<|startoftranscript|>"]],
-        np.ones(len(vocabulary), np.int32),
-        prefix_mask,
-        length=LocalSpeech.LANGUAGE_TOKENS,
-        beams=1,
-    )
-    return languages[sequence[1]]

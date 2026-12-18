@@ -13,12 +13,14 @@ def _read_json(path: Path) -> dict[str, object]:
     return cast("dict[str, object]", json.loads(path.read_text(encoding="utf-8")))
 
 
-def test_info_example_matches_v3_schema() -> None:
+def test_info_example_matches_v4_schema() -> None:
     schema = _read_json(PROTOCOL / "info.schema.json")
     validate(_read_json(PROTOCOL / "examples" / "info.json"), schema)
 
 
-@pytest.mark.parametrize("languages", [[], ["en", "en"], ["en_US"], ["en\n"], "en", None])
+@pytest.mark.parametrize(
+    "languages", [[], ["en", "en"], ["en_US"], ["en\n"], ["und"], ["UND"], "en", None]
+)
 def test_info_schema_requires_valid_unique_supported_languages(languages: object) -> None:
     info = _read_json(PROTOCOL / "examples" / "info.json")
     if languages is None:
@@ -40,8 +42,17 @@ def _validate_transcript(transcript: dict[str, object]) -> None:
 
 
 @pytest.mark.parametrize("example", ["transcript-minimal.json", "transcript-rich.json"])
-def test_transcript_example_matches_v3_schema(example: str) -> None:
+def test_transcript_example_matches_v4_schema(example: str) -> None:
     _validate_transcript(_read_json(PROTOCOL / "examples" / example))
+
+
+def test_transcript_reserves_und_for_no_words() -> None:
+    transcript = _read_json(PROTOCOL / "examples" / "transcript-minimal.json")
+    transcript["language"] = "und"
+    with pytest.raises(ValidationError):
+        _validate_transcript(transcript)
+    transcript["words"] = []
+    _validate_transcript(transcript)
 
 
 @pytest.mark.parametrize(

@@ -1,9 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CUTTO transcription CLI v3 transcript",
+  "title": "CUTTO transcription CLI v4 transcript",
   "type": "object",
   "additionalProperties": false,
   "required": ["provider", "language", "words", "transcription_issues"],
+  "if": {"properties": {"language": {"const": "und"}}},
+  "then": {"properties": {"words": {"maxItems": 0}}},
   "properties": {
     "provider": {"$ref": "info.schema.json"},
     "language": {"$ref": "info.schema.json#/$defs/language"},

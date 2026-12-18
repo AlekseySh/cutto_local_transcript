@@ -1,11 +1,11 @@
-# Transcription CLI v3
+# Transcription CLI v4
 
-The v3 interface consists of the following commands and their JSON formats.
+The v4 interface consists of the following commands and their JSON formats.
 Paths can contain spaces and Unicode. Pass each path as one argument.
 
 ```text
 cutto-transcribe info
-cutto-transcribe transcribe --input /path/to/audio.flac --output /path/to/transcript.json [--language auto|<code>]
+cutto-transcribe transcribe --input /path/to/audio.flac --output /path/to/transcript.json --language <code>
 cutto-transcribe doctor
 ```
 
@@ -16,10 +16,9 @@ cutto-transcribe doctor
   the requested output path on success. The output conforms to the
   [transcript schema](transcript.schema.json). Use a different output path
   for each concurrent invocation.
-  Omit `--language` or pass `--language auto` to detect the dominant language.
-  Pass a code from `info.supported_languages` to use that language for both
-  recognition and word alignment without detection. Other values are rejected
-  before the module processes audio or loads models.
+  Supply `--language` with a code from `info.supported_languages`. The module uses
+  that language for recognition and word alignment. A missing or unsupported
+  language is rejected before the module processes audio or loads models.
 - `doctor` checks the local CPU runtime, FFmpeg tools, native alignment helper
   and model bundle without processing media. It verifies that the Whisper
   tokenizer has a matching language token for each declared alignment language.
@@ -27,6 +26,10 @@ cutto-transcribe doctor
 Commands exit zero on success and nonzero on failure. Diagnostics go to stderr.
 The [installation guide](../../INSTALL.md) describes the `download-models` and
 `self-test` maintenance commands.
+
+Older releases with automatic language detection can choose the wrong language, especially on
+short or noisy excerpts. Pass the spoken language explicitly for excerpts and full recordings.
+CLI v4 requires this for every transcription.
 
 ## Optional progress
 
@@ -51,12 +54,12 @@ transcript after the command exits successfully.
 
 | Field | Meaning |
 | --- | --- |
-| `protocol_version` | CLI and JSON contract version, `3` for this reference. |
+| `protocol_version` | CLI and JSON contract version, `4` for this reference. |
 | `module_id` | Stable identifier of the module across releases and installations. |
 | `module_version` | Module release version. |
 | `model_id` | Effective model identifier for display. |
 | `cache_identity` | Identifier of the pinned model and settings that affect output compatibility. |
-| `supported_languages` | Nonempty list of supported language codes, sorted lexicographically and without duplicates. |
+| `supported_languages` | Nonempty list of supported language codes, sorted lexicographically and without duplicates. The reserved result code `und` is excluded. |
 
 The transcript's `provider` object contains the same fields as `info`.
 Hosts must validate `protocol_version` independently of `module_version` and `cache_identity`.
@@ -98,7 +101,7 @@ The required fields are `provider`, `language`, `words` and
 and may have an optional four-letter script and a two-letter or three-digit
 region, joined by hyphens. Examples include
 `en`, `pt-BR` and `zh-Hant-TW`. When the transcript contains words, `language`
-reports the detected or requested code from `provider.supported_languages`.
+reports the requested code from `provider.supported_languages`.
 With an empty `words` array, the module returns the reserved code `und`.
 
 Each word contains `text`, `start_sec` and `end_sec`. Punctuation stays with the
