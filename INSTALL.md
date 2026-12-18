@@ -1,7 +1,9 @@
 # Install CUTTO Local Transcript
 
-This guide installs the published v0.3.0 release for CLI v3 hosts. For the
-current CLI v4 source tree, use the [development setup](DEVELOPMENT.md).
+This guide installs v0.4.0 of the standalone transcriber with CLI v4.
+Use this release with CUTTO 0.8.2 for macOS. CLI v3 hosts, including CUTTO 0.8.1
+for Windows, need the [v0.3.0 installation guide](https://github.com/AlekseySh/cutto_local_transcript/blob/v0.3.0/INSTALL.md).
+For CUTTO 0.7.1–0.7.3, use [v0.2.2](https://github.com/AlekseySh/cutto_local_transcript/blob/v0.2.2/INSTALL.md).
 
 Use macOS 14 or later on Apple silicon, or Windows x64. The inference runtime
 uses the CPU. Setup needs an internet connection and at least 5.3 GB for the
@@ -49,19 +51,19 @@ On macOS, download and extract the source archive from a directory where you
 want to keep the installation.
 
 ```sh
-curl -fL https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.3.0.zip \
-  -o cutto-local-transcript-v0.3.0.zip
-unzip cutto-local-transcript-v0.3.0.zip
-cd cutto_local_transcript-0.3.0
+curl -fL https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.4.0.zip \
+  -o cutto-local-transcript-v0.4.0.zip
+unzip cutto-local-transcript-v0.4.0.zip
+cd cutto_local_transcript-0.4.0
 ```
 
-On Windows, extract the [v0.3.0 source archive](https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.3.0.zip)
+On Windows, extract the [v0.4.0 source archive](https://github.com/AlekseySh/cutto_local_transcript/archive/refs/tags/v0.4.0.zip)
 to a stable location and enter its root directory. On either platform, you
 can also clone the release tag.
 
 ```sh
-git clone --depth 1 --branch v0.3.0 https://github.com/AlekseySh/cutto_local_transcript.git cutto-local-transcript-v0.3.0
-cd cutto-local-transcript-v0.3.0
+git clone --depth 1 --branch v0.4.0 https://github.com/AlekseySh/cutto_local_transcript.git cutto-local-transcript-v0.4.0
+cd cutto-local-transcript-v0.4.0
 ```
 
 From the source root, install the dependencies and check Python.
@@ -98,25 +100,22 @@ uv run --locked --no-dev cutto-transcribe doctor
 uv run --locked --no-dev cutto-transcribe info
 ```
 
-Version 0.3.0 uses the [pinned Hugging Face revision](https://huggingface.co/Lexibender/cutto-local-speech/tree/28674f9c393a7655da3211494b40b89671654d23)
+Version 0.4.0 uses the [pinned Hugging Face revision](https://huggingface.co/Lexibender/cutto-local-speech/tree/28674f9c393a7655da3211494b40b89671654d23)
 in the [model manifest](src/cutto_local_transcript/data/local-speech-manifest.json).
 The downloader keeps files that already match the manifest and verifies the
 size and SHA-256 of each download before replacing the corresponding file.
 Run it again to continue after a failed download or repair missing or
 corrupt files. `doctor` checks the complete bundle, the CPU runtime, both FFmpeg
 tools and the packaged native alignment helper. `info` prints the module,
-model and cache identities as JSON. The v0.3.0 release uses
-[CLI protocol v3](https://github.com/AlekseySh/cutto_local_transcript/blob/v0.3.0/docs/transcription/README.md).
-It reports supported languages, accepts an explicit language and marks intervals
-where decoding stopped early or a word or phrase may have looped.
-Use this release with CUTTO 0.8.0. For CUTTO 0.7.1–0.7.3, keep using
-[v0.2.2](https://github.com/AlekseySh/cutto_local_transcript/blob/v0.2.2/INSTALL.md).
-You can reuse the model bundle. After upgrading, register the new executable in
-CUTTO and restart MCP. CUTTO will rebuild older local transcripts as needed.
+model and cache identities as JSON. The v0.4.0 release uses
+[CLI protocol v4](https://github.com/AlekseySh/cutto_local_transcript/blob/v0.4.0/docs/transcription/README.md).
+Every `transcribe` invocation requires `--language` with one of the codes
+listed by `info`. The output marks intervals where decoding stopped early or a
+word or phrase may have looped.
 
 ## 4. Run both installation samples
 
-From the checkout root, download the [v0.3.0 test fixtures](https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.3.0/test_fixtures.zip)
+From the checkout root, download the [v0.4.0 test fixtures](https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.4.0/test_fixtures.zip)
 into `.local/`.
 
 On macOS:
@@ -124,14 +123,14 @@ On macOS:
 ```sh
 mkdir -p .local
 curl --fail --location --output .local/test_fixtures.zip \
-  https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.3.0/test_fixtures.zip
+  https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.4.0/test_fixtures.zip
 ```
 
 On Windows:
 
 ```powershell
 New-Item -ItemType Directory -Force .local | Out-Null
-$fixtureUrl = 'https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.3.0/test_fixtures.zip'
+$fixtureUrl = 'https://github.com/AlekseySh/cutto_local_transcript/releases/download/v0.4.0/test_fixtures.zip'
 Invoke-WebRequest -Uri $fixtureUrl -OutFile .local/test_fixtures.zip
 ```
 
@@ -167,3 +166,6 @@ offline at `.venv/bin/cutto-transcribe` on macOS and
   manifest, point `CUTTO_LOCAL_MODELS` at a new directory before downloading.
   Run `doctor`, `info` and the new release's `self-test` before using it.
   To roll back, use the previous checkout and its original model directory.
+- When upgrading from CLI v3 to v4 for CUTTO 0.8.2 on macOS, reuse the verified
+  v0.3.0 model bundle. Register the new `.venv/bin/cutto-transcribe` executable
+  in CUTTO and restart MCP. CUTTO will rebuild older local transcripts as needed.
