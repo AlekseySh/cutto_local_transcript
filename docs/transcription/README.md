@@ -11,7 +11,7 @@ cutto-transcribe doctor
 
 - `info` writes a single UTF-8 JSON object to stdout conforming to the
   [info schema](info.schema.json). It reads local metadata and effective settings
-  without loading models or reading media.
+  without network access, loading models or reading media.
 - `transcribe` reads the supplied audio and publishes a UTF-8 JSON object to
   the requested output path on success. The output conforms to the
   [transcript schema](transcript.schema.json). Use a different output path
@@ -20,8 +20,9 @@ cutto-transcribe doctor
   that language for recognition and word alignment. A missing or unsupported
   language is rejected before the module processes audio or loads models.
 - `doctor` checks the local CPU runtime, FFmpeg tools, native alignment helper
-  and model bundle without processing media. It verifies that the Whisper
-  tokenizer has a matching language token for each declared alignment language.
+  and model bundle without processing media or starting billable work. It verifies
+  that the Whisper tokenizer has a matching language token for each declared
+  alignment language.
 
 Commands exit zero on success and nonzero on failure. Diagnostics go to stderr.
 The [installation guide](../../INSTALL.md) describes the `download-models` and
@@ -44,11 +45,16 @@ stderr. Each event is flushed as one line of up to 4096 bytes before the newline
 {"phase":"finalizing"}
 ```
 
-Events appear in phase order. Recognition reports the handled position on the
-input file's clock, with a fixed positive duration and nondecreasing position.
-A silent input can go directly from preparation to finalization. Finalization
-covers remaining processing such as alignment and speaker assignment. Read the
-transcript after the command exits successfully.
+Emit `preparing` first and use only the fields shown for each phase. The first
+`transcribing` event reports `processed_seconds: 0` and a finite positive
+`total_seconds` equal to the input duration. Report the handled position on the
+input file's clock, including skipped silence. Later updates must strictly
+increase `processed_seconds` up to the same `total_seconds`. Repeated positions
+do not count as progress.
+
+With no speech, the module may go directly from `preparing` to `finalizing`.
+Finalization covers remaining processing such as alignment and speaker
+assignment. Read the transcript after the command exits successfully.
 
 ## Provider identity
 
