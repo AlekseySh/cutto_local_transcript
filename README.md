@@ -3,6 +3,15 @@
 A standalone CPU transcriber for Russian and English audio. It runs offline
 after setup and writes UTF-8 JSON with word timestamps and speaker labels.
 
+This repository is a reference implementation of the
+[CUTTO transcription CLI and JSON contract](docs/transcription/README.md).
+Use it as a starting point for a local fork with GPU acceleration or a
+separate adapter for another local model or cloud transcription service.
+Match the protocol version, command behavior and output formats required by
+your CUTTO version, including word timestamps on the input audio clock.
+Give the fork or adapter its own `module_id` and a `cache_identity` that
+reflects its model and settings affecting output compatibility.
+
 ## Install
 
 The [installation guide](INSTALL.md) installs v0.4.0 with CLI v4 on macOS 14 or
